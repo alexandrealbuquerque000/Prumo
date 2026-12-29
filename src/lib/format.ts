@@ -39,13 +39,6 @@ export function fmtCheck(ratio: number): string {
   });
 }
 
-export function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-}
-
 /**
  * Lê um campo numérico digitado: aceita "1.234,56", "1234.56", "7,5".
  * Retorna null para vazio e NaN para texto inválido.

@@ -19,8 +19,10 @@ carteira.
 
 - **Painel** — patrimônio (**sempre a soma dos valores dos ativos**, sem
   valor manual), aporte editável, **índice de alinhamento** 0–100, RF × RV,
-  dolarização atual × meta, maior posição, **aporte estimado para alinhar
-  sem vender** e alertas de tolerância.
+  dolarização atual × meta, maior posição e alertas de tolerância. Quando
+  algo passa da tolerância, aparece o cartão **"aporte que resolve"**:
+  quanto de aporte realinha sem vender, com botão que já abre a tela de
+  Aporte com esse valor e a distribuição pronta.
 - **Metas coerentes entre níveis** — a meta de cada **ativo** é a fonte
   única da verdade; grupo, classificação, setor e moeda são a **soma
   derivada** das metas dos ativos daquele recorte, então nunca se
@@ -42,15 +44,22 @@ carteira.
   - *Com vendas (coluna K):* `K = (P+A)·ideal − P·atual`; negativo = vender.
   - Por ativo e agregado por grupo, classificação, setor e moeda, com resumo
     copiável para executar na corretora.
+  - **Registrar aporte feito** (nos dois modos): depois de executar,
+    aplica a distribuição aos valores dos ativos de uma vez, com prévia
+    antes → depois, confirmação e **desfazer** — sem criar histórico.
 - **Checagem e tolerâncias** editáveis por nível (classificação 1,1 · grupo
   1,2 · setor 1,3 · ativo 1,5 · moeda 1,2), alertando **sobre e
   subalocação**; meta 0 com posição vira “fora do plano”, sem mascarar.
 - **Ativos** — nome/ticker, grupo, classificação derivada, setor (18 da
   planilha + personalizados), moeda, valor em R$ e/ou % atual e % ideal.
   Busca, filtros e ordenação. Nenhum valor padrão forçado nos formulários.
+  **Colar posição da corretora**: cole o texto/CSV da posição (formatos
+  brasileiros — `R$`, vírgula decimal, ponto de milhar, `;`/tab/vírgula),
+  o Prumo casa nome/ticker com os ativos cadastrados (tolerante a caixa e
+  acentos), mostra a prévia valor antigo → novo e as linhas não
+  reconhecidas, e só aplica após confirmar. Tudo offline, nada é enviado.
 - **Simulador** de aportes futuros e metas, com a alocação projetada se os
-  aportes forem dirigidos sem vendas; **Histórico** de snapshots com
-  comparação e evolução do patrimônio.
+  aportes forem dirigidos sem vendas.
 - **Dados sob seu controle** — exportar/importar JSON com **validação
   rigorosa** (arquivo inválido nunca substitui seus dados; backups antigos
   são importados e migrados), backup automático antes de operações destrutivas,
@@ -99,9 +108,10 @@ O detalhamento está em [`docs/CALCULOS.md`](docs/CALCULOS.md). Resumo, com
 - Os dados vivem em `localStorage` nas chaves `rebalanceia.state.v1` /
   `rebalanceia.backup.v1` — mantidas do nome antigo de propósito, para a
   troca de nome não apagar a carteira de quem já usava o app; o conteúdo
-  migrou automaticamente até o formato atual (v3, Prumo 2.1), descartando
-  patrimônio manual e metas independentes por nível sem tocar nos ativos
-  nem nos planos do usuário. Apagar os dados do navegador apaga
+  migrou automaticamente até o formato atual (v4, Prumo 2.2), descartando
+  patrimônio manual, metas independentes por nível e o histórico de
+  snapshots (removido na v2.2) sem tocar na carteira, nos planos, nas
+  tolerâncias nem no tema. Apagar os dados do navegador apaga
   a carteira — exporte o backup JSON de vez em quando.
 - O service worker só guarda em cache os arquivos do próprio site, para abrir
   offline. Veja [`SECURITY.md`](SECURITY.md).
@@ -116,12 +126,14 @@ src/
   lib/
     domain.ts           núcleo de cálculo + plano Padrão (puro e testado)
     goals.ts            metas derivadas, redistribuição e normalização
-    validation.ts       validação rigorosa + migração v1/v2 → v3
+    validation.ts       validação rigorosa + migração v1–v3 → v4
+    operations.ts       registrar aporte feito + cartão "aporte que resolve"
+    position.ts         parser da posição colada da corretora (offline)
     storage.ts          localStorage e dados de exemplo
     format.ts           formatação pt-BR e leitura de números
     *.test.ts           testes (node --test via tsx)
   components/           telas (Painel, Metas+Planos, Aporte, Ativos,
-                        Simulador, Histórico, Ajustes), gráficos e UI
+                        Simulador, Ajustes), colar posição, gráficos e UI
 public/
   manifest.webmanifest  PWA instalável
   sw.js                 service worker offline

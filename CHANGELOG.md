@@ -4,6 +4,44 @@ Todas as mudanças relevantes do Prumo, no formato
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [2.2.0] — 2026-12-29
+
+### Removido
+
+- **Histórico/snapshots**: tela, navegação, salvamento de snapshots e os
+  dados de histórico no estado deixaram de existir. A migração do estado
+  antigo (v1–v3 → v4) descarta o histórico — mesmo corrompido — sem tocar
+  em carteira, planos, tolerâncias e tema. O link antigo `#historico`
+  cai no Painel.
+
+### Adicionado
+
+- **Registrar aporte feito** na tela de Aporte (sem vendas e com vendas):
+  aplica a distribuição calculada aos valores dos ativos de uma vez, com
+  prévia antes → depois, confirmação e **desfazer** (em memória, sem
+  criar histórico). O aporte é zerado ao registrar, para não registrar o
+  mesmo aporte duas vezes. Carteira só em % (sem valores em R$) pede os
+  valores antes, em vez de inventar patrimônio.
+- **Colar posição da corretora** em Ativos: cola texto/CSV, reconhece
+  ativo + valor nos formatos brasileiros (`R$`, vírgula decimal, ponto de
+  milhar, separadores `;`, vírgula e tab; quantidade/preço/%/data e linha
+  de total não viram valor), casa por nome/ticker tolerante a caixa e
+  acentos (ambíguo não chuta: vai para não reconhecidos), mostra prévia
+  valor antigo → novo com os não reconhecidos e só aplica após confirmar,
+  com desfazer. Offline: nada é enviado.
+- **Cartão "aporte que resolve"** no Painel: quando um ativo passa da
+  tolerância, diz quanto de aporte realinha sem vender e leva à tela de
+  Aporte com o valor e a distribuição prontos. Ativo fora do plano com
+  posição avisa que só vendendo resolve.
+
+### Testes
+
+- Ampliados para 50: migração v3 → v4 sem histórico (inclusive histórico
+  corrompido), registrar aporte sem/com vendas + centavos exatos +
+  recusa sem valores, cartão (aparece/não aparece/impossível) e parser
+  da posição colada (formatos, separadores, lotes somados, ambíguo e
+  desconhecido).
+
 ## [2.1.0] — 2026-12-29
 
 ### Alterado

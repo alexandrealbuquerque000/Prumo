@@ -101,34 +101,18 @@ export interface Plan {
   builtin: boolean;
 }
 
-export interface SnapshotAsset {
-  name: string;
-  group: Group;
-  currentPct: number;
-  idealPct: number;
-  valueBRL: number | null;
-}
-
-export interface Snapshot {
-  id: string;
-  dateISO: string;
-  label: string;
-  patrimony: number;
-  aporte: number;
-  assets: SnapshotAsset[];
-}
-
 export type Theme = 'claro' | 'escuro' | 'sistema';
 
 /**
- * Estado salvo (localStorage/export). Versão 3 = Prumo v2.1: sem
- * patrimônio manual (patrimônio é sempre a soma dos valores dos ativos)
- * e sem metas independentes por nível (só a meta de cada ativo existe;
- * os demais níveis são derivados). Estados v1/v2 são migrados na
- * leitura descartando esses campos (ver lib/validation.ts).
+ * Estado salvo (localStorage/export). Versão 4 = Prumo v2.2: sem
+ * patrimônio manual (patrimônio é sempre a soma dos valores dos ativos),
+ * sem metas independentes por nível (só a meta de cada ativo existe; os
+ * demais níveis são derivados) e sem histórico/snapshots (removidos na
+ * v2.2). Estados v1–v3 são migrados na leitura descartando esses campos
+ * sem tocar em carteira, planos, tolerâncias e tema (lib/validation.ts).
  */
 export interface AppState {
-  version: 3;
+  version: 4;
   assets: Asset[];
   plans: Plan[];
   activePlanId: string | null;
@@ -136,7 +120,6 @@ export interface AppState {
   aporte: number | null;
   tolerances: Tolerances;
   theme: Theme;
-  snapshots: Snapshot[];
 }
 
 export type ToleranceLevel = 'classification' | 'group' | 'sector' | 'asset' | 'currency';

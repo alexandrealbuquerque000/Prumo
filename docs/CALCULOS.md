@@ -131,3 +131,33 @@ Mês a mês: `saldo = (saldo + aporte mensal) × (1 + rentabilidade)`, com a
 rentabilidade hipotética igual para todos. A alocação projetada dirige
 cada aporte mensal pelo rateio sem vendas, sem rentabilidade diferenciada
 entre ativos — é uma projeção de direção, não uma promessa de retorno.
+
+## Registrar aporte feito e cartão "aporte que resolve" (v2.2)
+
+Registrar aplica a distribuição já calculada (sem vendas ou com vendas)
+direto nos valores em R$ dos ativos: `novo valor = valor atual + delta`,
+com cada delta arredondado para centavos e a diferença de arredondamento
+ajustada no maior item, para a soma registrada fechar exatamente com a
+soma calculada. O aporte é zerado ao registrar (já foi executado) e o
+desfazer restaura carteira e aporte anteriores — guardados só em memória,
+sem histórico/snapshot. Sem nenhum valor em R$ (carteira só em %), o
+registro é recusado: somar só nos compradores inventaria um patrimônio
+errado.
+
+O cartão do Painel usa o aporte para alinhar sem vender (acima), mas só
+aparece quando algum ativo passou da tolerância para cima (sobrealocado
+ou fora do plano); o valor é arredondado para cima em centavos e o botão
+preenche o aporte e abre a tela de Aporte com a distribuição pronta.
+
+## Colar posição da corretora (v2.2)
+
+Cada linha colada vira "nome candidato + valor": o valor é o último token
+de dinheiro da linha nos formatos brasileiros (`R$ 1.234,56`, `1234,56`,
+`1.234` = milhar, `1234.56`), com percentuais e datas removidos antes —
+em `BBAS3;100;25,50;2.550,00` vale o total, não quantidade nem preço. O
+casamento com os ativos cadastrados é por nome/ticker normalizados (sem
+caixa nem acentos), do mais forte ao mais fraco: igualdade, ticker como
+palavra, nome dentro da linha (ou vice-versa) e todos os termos do nome
+presentes. Empate entre dois ativos é ambíguo e não é aplicado; linhas
+repetidas do mesmo ativo são somadas (lotes). A prévia mostra valor
+antigo → novo e os não reconhecidos; só a confirmação troca os valores.

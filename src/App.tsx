@@ -6,7 +6,6 @@
 // localStorage do navegador e o site funciona offline (PWA).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   LayoutDashboard,
   ListOrdered,
   PiggyBank,
@@ -23,19 +22,18 @@ import { Assets } from './components/Assets';
 import { Rebalance } from './components/Rebalance';
 import { Goals } from './components/Goals';
 import { Simulator } from './components/Simulator';
-import { History } from './components/History';
 import { Settings } from './components/Settings';
 
 // Estrutura pensada para o propósito: ver (Painel) → decidir metas
 // (Metas, com os planos dentro) → aportar (Aporte) → cadastrar (Ativos)
-// → projetar/acompanhar (Simulador, Histórico) → Ajustes.
+// → projetar (Simulador) → Ajustes. (Histórico removido na v2.2; o link
+// antigo #historico cai no Painel, como qualquer hash desconhecido.)
 const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'painel', label: 'Painel', Icon: LayoutDashboard },
   { id: 'metas', label: 'Metas', Icon: Target },
   { id: 'rebalancear', label: 'Aporte', Icon: PiggyBank },
   { id: 'ativos', label: 'Ativos', Icon: ListOrdered },
   { id: 'simulador', label: 'Simulador', Icon: TrendingUp },
-  { id: 'historico', label: 'Histórico', Icon: Camera },
   { id: 'ajustes', label: 'Ajustes', Icon: SettingsIcon },
 ];
 
@@ -63,6 +61,14 @@ export default function App() {
     window.history.replaceState(null, '', `#${next}`);
   }, []);
   const [toast, setToast] = useState<string | null>(null);
+  // DESFAZER da última ação que mexeu nos valores (registrar aporte, colar
+  // posição): só em memória, sem histórico/snapshot salvo. Fica visível em
+  // qualquer tela até ser usado ou dispensado.
+  const [undo, setUndo] = useState<{
+    label: string;
+    assets: AppState['assets'];
+    aporte: number | null;
+  } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   // Persiste toda mudança no navegador.
@@ -100,6 +106,10 @@ export default function App() {
     [state.assets, patrimony, aporte, state.tolerances],
   );
 
+  const offerUndo = useCallback<SectionProps['offerUndo']>((label, before) => {
+    setUndo({ label, assets: before.assets, aporte: before.aporte });
+  }, []);
+
   const sectionProps: SectionProps = {
     state,
     update,
@@ -108,6 +118,7 @@ export default function App() {
     aporte,
     notify,
     goTo: setTab,
+    offerUndo,
   };
 
   return (
@@ -155,7 +166,6 @@ export default function App() {
         {tab === 'rebalancear' && <Rebalance {...sectionProps} />}
         {tab === 'ativos' && <Assets {...sectionProps} />}
         {tab === 'simulador' && <Simulator {...sectionProps} />}
-        {tab === 'historico' && <History {...sectionProps} />}
         {tab === 'ajustes' && <Settings {...sectionProps} />}
       </main>
 
@@ -164,7 +174,35 @@ export default function App() {
         seu navegador.
       </footer>
 
-      {toast && (
+      {undo && (
+        <div
+          role="status"
+          className="animate-slide-up fixed bottom-5 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-xl bg-emerald-900 px-4 py-3 text-sm font-medium text-white shadow-lg dark:bg-emerald-700"
+        >
+          <span className="min-w-0 flex-1">{undo.label}</span>
+          <button
+            type="button"
+            onClick={() => {
+              update({ assets: undo.assets, aporte: undo.aporte });
+              setUndo(null);
+              notify('Desfeito — carteira e aporte voltaram ao que eram.');
+            }}
+            className="shrink-0 rounded-lg bg-white/15 px-3 py-1.5 font-bold hover:bg-white/25"
+          >
+            Desfazer
+          </button>
+          <button
+            type="button"
+            aria-label="Dispensar desfazer"
+            onClick={() => setUndo(null)}
+            className="shrink-0 rounded-lg px-2 py-1.5 text-white/70 hover:bg-white/15 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {toast && !undo && (
         <div
           role="status"
           className="animate-slide-up fixed bottom-5 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg dark:bg-slate-100 dark:text-slate-900"

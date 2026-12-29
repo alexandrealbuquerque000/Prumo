@@ -292,7 +292,7 @@ const PLANO_USMLE_FABRICA: Plan = {
 
 test('estado novo: só o plano Padrão embutido, sem USMLE', () => {
   const state = emptyState();
-  assert.equal(state.version, 3);
+  assert.equal(state.version, 4);
   assert.deepEqual(
     state.plans.map((p) => p.name),
     ['Padrão'],
@@ -300,7 +300,7 @@ test('estado novo: só o plano Padrão embutido, sem USMLE', () => {
   assert.equal(exampleState().plans.length, 1);
 });
 
-test('migração v2 → v3: descarta manual/metas independentes, ativos prevalecem', () => {
+test('migração v2 → v4: descarta manual/metas independentes, ativos prevalecem', () => {
   const v2 = JSON.parse(JSON.stringify(exampleState())) as Record<string, any>;
   v2.version = 2;
   v2.patrimonyMode = 'manual';
@@ -318,7 +318,7 @@ test('migração v2 → v3: descarta manual/metas independentes, ativos prevalec
   const result = validateState({ app: 'prumo', state: v2 });
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.equal(migrated.assets.length, 36);
   assert.equal('manualPatrimony' in migrated, false);
   assert.equal('patrimonyMode' in migrated, false);
@@ -370,7 +370,7 @@ test('migração: só o USMLE de fábrica no estado → entra o Padrão, sem que
   assert.equal(result.state!.activePlanId, 'plano-padrao');
 });
 
-test('migração v1 → v3: dados intactos, tolerância de moeda ganha padrão', () => {
+test('migração v1 → v4: dados intactos, tolerância de moeda ganha padrão', () => {
   const v1 = JSON.parse(JSON.stringify(exampleState())) as Record<string, any>;
   v1.version = 1;
   delete v1.tolerances.currency;
@@ -380,7 +380,7 @@ test('migração v1 → v3: dados intactos, tolerância de moeda ganha padrão',
   const result = validateState({ app: 'rebalanceia', exportedAt: 'x', state: v1 });
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, 4);
   assert.equal(migrated.assets.length, 36);
   approx(migrated.tolerances.currency, 1.2);
   assert.deepEqual(
@@ -394,7 +394,7 @@ test('migração tolera campos descontinuados estranhos sem apagar a carteira', 
   v2.version = 2;
   v2.manualPatrimony = 'não é número';
   v2.patrimonyMode = 'inventado';
-  v2.goals = { currency: { USD: 150 } }; // inválido na v2, descartado na v3
+  v2.goals = { currency: { USD: 150 } }; // inválido na v2, descartado na migração
   const result = validateState(v2);
   assert.equal(result.ok, true, result.errors.join('; '));
   assert.equal(result.state!.assets.length, 36);

@@ -225,7 +225,7 @@ export function Settings({ state, update, notify }: SectionProps) {
           <Trash2 size={16} aria-hidden /> Apagar tudo
         </button>
         <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-          Remove ativos, planos personalizados, histórico e ajustes deste navegador. Uma cópia
+          Remove ativos, planos personalizados e ajustes deste navegador. Uma cópia
           automática é guardada antes, restaurável aqui em Ajustes.
         </p>
       </Card>
@@ -255,9 +255,8 @@ export function Settings({ state, update, notify }: SectionProps) {
           title="Importar estes dados?"
           message={
             <>
-              O arquivo é válido e contém <strong>{pendingImport.assets.length} ativos</strong>,{' '}
-              <strong>{pendingImport.plans.length} planos</strong> e{' '}
-              <strong>{pendingImport.snapshots.length} snapshots</strong> (% ideal soma{' '}
+              O arquivo é válido e contém <strong>{pendingImport.assets.length} ativos</strong> e{' '}
+              <strong>{pendingImport.plans.length} planos</strong> (% ideal soma{' '}
               {fmtPct(pendingImport.assets.reduce((s, a) => s + a.idealPct, 0))}). Isso substitui os
               dados atuais; uma cópia automática deles é guardada antes.
             </>
@@ -307,7 +306,7 @@ export function Settings({ state, update, notify }: SectionProps) {
       {confirmWipe && (
         <ConfirmModal
           title="Apagar tudo mesmo?"
-          message="Ativos, planos, histórico e ajustes saem deste navegador e o app volta ao estado inicial (só o plano Padrão de exemplo). Uma cópia automática é guardada antes e pode ser restaurada aqui."
+          message="Ativos, planos e ajustes saem deste navegador e o app volta ao estado inicial (só o plano Padrão de exemplo). Uma cópia automática é guardada antes e pode ser restaurada aqui."
           confirmLabel="Apagar tudo"
           danger
           onConfirm={() => {

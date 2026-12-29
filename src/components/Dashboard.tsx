@@ -7,7 +7,8 @@ import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
 import { CurrentVsIdealBars, Donut } from './charts';
 import { AggregateTable } from './AggregateTable';
-import { alignmentScore, aporteToAlignNoSell, byClassification, byCurrency, byGroup } from '../lib/domain';
+import { alignmentScore, byClassification, byCurrency, byGroup } from '../lib/domain';
+import { resolveAporteCard } from '../lib/operations';
 import { fmtBRL, fmtPct } from '../lib/format';
 import { exampleState, saveBackup } from '../lib/storage';
 import { useState } from 'react';
@@ -20,7 +21,7 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
   const currencies = byCurrency(calc.rows, state.tolerances);
   const usd = currencies.find((c) => c.key === 'USD');
   const score = alignmentScore(calc.rows);
-  const alignAporte = aporteToAlignNoSell(calc.rows, patrimony);
+  const resolveCard = resolveAporteCard(calc.rows, patrimony);
   const biggest = [...calc.rows].sort((a, b) => b.currentPct - a.currentPct)[0];
   const alerts = calc.rows.filter((r) => r.status !== 'ok');
   const comValor = state.assets.filter((a) => a.valueBRL != null).length;
@@ -117,20 +118,12 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
               </dd>
             </div>
             <div>
-              <dt className="flex items-center gap-1 text-emerald-200"><Target size={14} aria-hidden /> Aporte p/ alinhar sem vender</dt>
+              <dt className="flex items-center gap-1 text-emerald-200"><Target size={14} aria-hidden /> Ativos</dt>
               <dd className="tnum mt-0.5 font-bold">
-                {state.assets.length === 0
-                  ? '—'
-                  : alignAporte == null
-                    ? 'Impossível sem vender'
-                    : alignAporte <= 0.005
-                      ? 'Já alinhada 🎉'
-                      : `≈ ${fmtBRL(alignAporte)}`}
+                {state.assets.length === 0 ? '—' : `${state.assets.length} cadastrados`}
               </dd>
-              <dd className="text-xs text-emerald-200/80">
-                {alignAporte == null && state.assets.length > 0
-                  ? 'há ativo fora do plano com posição'
-                  : 'diluindo quem passou da meta'}
+              <dd className="tnum text-xs text-emerald-200/80">
+                {state.assets.length > 0 ? `metas somam ${fmtPct(calc.sumIdealPct, 1)}` : ''}
               </dd>
             </div>
             <div>
@@ -143,6 +136,34 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
           </dl>
         </div>
       </div>
+
+      {/* Cartão direto: algo passou da tolerância → quanto de aporte resolve */}
+      {resolveCard.kind !== 'none' && (
+        <div className="flex flex-col gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10 sm:flex-row sm:items-center sm:p-5">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-bold text-amber-900 dark:text-amber-100">
+              {resolveCard.kind === 'aporte'
+                ? `Aporte que resolve: ${fmtBRL(resolveCard.amount)}`
+                : 'Aporte sozinho não resolve'}
+            </h2>
+            <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-200">
+              {resolveCard.kind === 'aporte'
+                ? `${resolveCard.offenders.join(', ')} passou da tolerância. Um aporte de ${fmtBRL(resolveCard.amount)}, distribuído sem vendas, dilui quem passou de volta à meta — sem vender nada.`
+                : `${resolveCard.offenders.join(', ')} está fora do plano (meta 0) com posição: nenhum aporte dilui até zero. Só sai vendendo — veja o modo com vendas.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (resolveCard.kind === 'aporte') update({ aporte: resolveCard.amount });
+              goTo('rebalancear');
+            }}
+            className="shrink-0 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-amber-700"
+          >
+            {resolveCard.kind === 'aporte' ? 'Usar esse aporte →' : 'Ver na tela de Aporte →'}
+          </button>
+        </div>
+      )}
 
       {sumWarn && (
         <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">

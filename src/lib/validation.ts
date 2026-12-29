@@ -13,14 +13,12 @@ import {
   GROUPS,
   Group,
   Plan,
-  Snapshot,
   Tolerances,
 } from '../types';
 import { DEFAULT_PLAN } from './domain';
 
 const MAX_ASSETS = 2000;
 const MAX_PLANS = 100;
-const MAX_SNAPSHOTS = 500;
 const MAX_TEXT = 200;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -128,53 +126,6 @@ function validatePlan(raw: unknown, i: number, errors: string[]): Plan | null {
   };
 }
 
-function validateSnapshot(raw: unknown, i: number, errors: string[]): Snapshot | null {
-  const where = `Snapshot ${i + 1}`;
-  if (!isRecord(raw)) {
-    errors.push(`${where}: não é um objeto.`);
-    return null;
-  }
-  const id = text(raw.id, 100);
-  const dateISO = text(raw.dateISO, 40);
-  const label = raw.label === undefined ? '' : text(raw.label, 120);
-  if (!id) errors.push(`${where}: id ausente ou inválido.`);
-  if (!dateISO || Number.isNaN(Date.parse(dateISO))) errors.push(`${where}: data inválida.`);
-  if (label === null) errors.push(`${where}: rótulo inválido.`);
-  const patrimony = nullableMoney(raw.patrimony);
-  const aporte = nullableMoney(raw.aporte);
-  if (patrimony === undefined || patrimony === null) errors.push(`${where}: patrimônio inválido.`);
-  if (aporte === undefined) errors.push(`${where}: aporte inválido.`);
-  if (!Array.isArray(raw.assets) || raw.assets.length > MAX_ASSETS) {
-    errors.push(`${where}: lista de ativos inválida.`);
-    return null;
-  }
-  const assets: Snapshot['assets'] = [];
-  raw.assets.forEach((a, j) => {
-    if (!isRecord(a)) {
-      errors.push(`${where}, item ${j + 1}: não é um objeto.`);
-      return;
-    }
-    const name = text(a.name);
-    const currentPct = pct(a.currentPct);
-    const idealPct = pct(a.idealPct);
-    const valueBRL = nullableMoney(a.valueBRL);
-    if (!name || !GROUPS.includes(a.group as Group) || currentPct === null || idealPct === null || valueBRL === undefined) {
-      errors.push(`${where}, item ${j + 1}: campos inválidos.`);
-      return;
-    }
-    assets.push({ name, group: a.group as Group, currentPct, idealPct, valueBRL: valueBRL ?? null });
-  });
-  if (errors.length > 0) return null;
-  return {
-    id: id!,
-    dateISO: dateISO!,
-    label: label ?? '',
-    patrimony: patrimony!,
-    aporte: aporte ?? 0,
-    assets,
-  };
-}
-
 /**
  * Plano embutido removido na v2.1: só sai do estado salvo se for
  * reconhecível como o de fábrica intacto (mesmo id, builtin e mesmos
@@ -226,13 +177,14 @@ function migratePlans(plans: Plan[]): Plan[] {
 
 /**
  * Valida um objeto desconhecido como estado completo do Prumo.
- * Aceita v3 (atual, Prumo v2.1), v2 (metas independentes por nível e
- * patrimônio manual) e v1 (nome antigo), migrando as antigas:
- *  - patrimônio manual/modo e metas por nível são DESCARTADOS com
- *    segurança (patrimônio vira a soma dos ativos; metas dos níveis
- *    derivam das metas dos ativos, que prevalecem);
+ * Aceita v4 (atual, Prumo v2.2), v3, v2 (metas independentes por nível
+ * e patrimônio manual) e v1 (nome antigo), migrando as antigas:
+ *  - patrimônio manual/modo, metas por nível e o histórico/snapshots
+ *    (removidos na v2.2) são DESCARTADOS com segurança — mesmo se o
+ *    histórico antigo vier corrompido, ele não trava a migração;
  *  - o plano embutido descontinuado sai só se estiver intacto;
- *  - ativos, planos do usuário, histórico e ajustes ficam intactos.
+ *  - carteira, planos do usuário, tolerâncias, tema e demais ajustes
+ *    ficam intactos.
  */
 export function validateState(raw: unknown): ValidationResult {
   const errors: string[] = [];
@@ -246,9 +198,11 @@ export function validateState(raw: unknown): ValidationResult {
       : raw;
 
   const version =
-    root.version === 1 || root.version === 2 || root.version === 3 ? root.version : 0;
+    root.version === 1 || root.version === 2 || root.version === 3 || root.version === 4
+      ? root.version
+      : 0;
   if (version === 0) {
-    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2 ou 3).`);
+    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2, 3 ou 4).`);
   }
   if (!Array.isArray(root.assets) || root.assets.length > MAX_ASSETS) {
     errors.push('Lista de ativos ausente ou grande demais.');
@@ -285,18 +239,8 @@ export function validateState(raw: unknown): ValidationResult {
     seenPlanIds.add(p.id);
   }
 
-  const snapshotsRaw = root.snapshots === undefined ? [] : root.snapshots;
-  if (!Array.isArray(snapshotsRaw) || snapshotsRaw.length > MAX_SNAPSHOTS) {
-    errors.push('Histórico de snapshots inválido.');
-  }
-  const snapshots: Snapshot[] = [];
-  if (Array.isArray(snapshotsRaw)) {
-    snapshotsRaw.forEach((s, i) => {
-      const before = errors.length;
-      const snap = validateSnapshot(s, i, errors);
-      if (snap && errors.length === before) snapshots.push(snap);
-    });
-  }
+  // Histórico/snapshots (v1–v3): campo descontinuado na v2.2, ignorado
+  // por completo na migração — não é validado nem copiado para o estado.
 
   const customSectors: string[] = [];
   if (root.customSectors !== undefined) {
@@ -327,8 +271,8 @@ export function validateState(raw: unknown): ValidationResult {
     }
   });
 
-  // Campos descontinuados (v1/v2): goals, manualPatrimony e
-  // patrimonyMode são simplesmente ignorados na migração — mesmo se
+  // Campos descontinuados: goals, manualPatrimony, patrimonyMode e
+  // snapshots são simplesmente ignorados na migração — mesmo se
   // vierem estranhos, não quebram nem apagam a carteira. O patrimônio
   // passa a ser a soma dos ativos e as metas dos níveis derivam das
   // metas dos ativos (fonte única).
@@ -357,7 +301,7 @@ export function validateState(raw: unknown): ValidationResult {
     ok: true,
     errors: [],
     state: {
-      version: 3,
+      version: 4,
       assets,
       plans: migratedPlans,
       activePlanId,
@@ -365,7 +309,6 @@ export function validateState(raw: unknown): ValidationResult {
       aporte: aporte ?? null,
       tolerances,
       theme,
-      snapshots,
     },
   };
 }

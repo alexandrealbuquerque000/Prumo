@@ -1,22 +1,44 @@
 // Aporte: distribuição sem vendas × com vendas, por ativo e agregada por
 // grupo, classificação, setor e moeda. O modo padrão é sem vendas —
-// rebalancear com dinheiro novo, sem vender à toa.
+// rebalancear com dinheiro novo, sem vender à toa. Depois de executar na
+// corretora, "Registrar aporte feito" aplica a distribuição aos valores
+// dos ativos de uma vez (prévia + confirmação + desfazer, sem histórico).
 import { useMemo, useState } from 'react';
-import { ClipboardCopy, Info } from 'lucide-react';
+import { CheckCheck, ClipboardCopy, Info } from 'lucide-react';
 import { SectionProps } from './props';
-import { Card, EmptyState, StatusBadge } from './ui';
+import { Card, EmptyState, Modal, StatusBadge } from './ui';
 import { AggregateTable } from './AggregateTable';
 import { CurrentVsIdealBars, Donut } from './charts';
 import { aporteToAlignNoSell, byClassification, byCurrency, byGroup, bySector, postAportePct } from '../lib/domain';
 import { fmtBRL, fmtBRLSigned, fmtCheck, fmtPct, fmtPp } from '../lib/format';
+import { applyDistribution, checkRegister } from '../lib/operations';
 
 type Mode = 'sem-vendas' | 'com-vendas';
 type View = 'grupo' | 'classificacao' | 'setor' | 'moeda';
 
-export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionProps) {
+export function Rebalance({ state, update, calc, patrimony, aporte, notify, offerUndo }: SectionProps) {
   const [mode, setMode] = useState<Mode>('sem-vendas');
   const [view, setView] = useState<View>('grupo');
   const [onlyTrades, setOnlyTrades] = useState(true);
+  const [confirmRegister, setConfirmRegister] = useState(false);
+
+  // Registrar o que foi executado: prévia dos valores antes → depois.
+  const register = checkRegister(calc.rows, patrimony, aporte, mode);
+  const registerLabel =
+    mode === 'sem-vendas' ? 'Registrar aporte feito' : 'Registrar rebalanceamento feito';
+  const doRegister = () => {
+    offerUndo(
+      mode === 'sem-vendas'
+        ? `Aporte de ${fmtBRL(aporte)} registrado nos ativos.`
+        : 'Rebalanceamento registrado nos ativos.',
+      { assets: state.assets, aporte: state.aporte },
+    );
+    // Aplica os valores e zera o aporte (já foi executado — evita registrar
+    // o mesmo aporte duas vezes). Desfazer restaura os dois.
+    update({ assets: applyDistribution(state.assets, register.entries), aporte: null });
+    setConfirmRegister(false);
+    notify('Valores atualizados. Se foi engano, use Desfazer.');
+  };
 
   const aggregates = useMemo(() => {
     switch (view) {
@@ -147,6 +169,22 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
           );
         })()}
 
+        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:items-center">
+          <button
+            type="button"
+            disabled={!register.ok}
+            onClick={() => setConfirmRegister(true)}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <CheckCheck size={16} aria-hidden /> {registerLabel}
+          </button>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {register.ok
+              ? 'Já executou na corretora? Aplica esta distribuição aos valores dos ativos de uma vez, com prévia e desfazer.'
+              : register.reason}
+          </p>
+        </div>
+
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm font-medium">
           <input
             type="checkbox"
@@ -260,6 +298,65 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
           }
         />
       </Card>
+
+      {confirmRegister && (
+        <Modal title={`${registerLabel}?`} onClose={() => setConfirmRegister(false)} wide>
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
+            Os valores dos ativos abaixo serão atualizados de uma vez
+            {mode === 'sem-vendas'
+              ? ` e o aporte de ${fmtBRL(aporte)} será zerado (já executado)`
+              : ' e o aporte será zerado'}
+            . Dá para desfazer logo depois. Nenhum histórico é criado.
+          </p>
+          <div className="max-h-[50vh] overflow-y-auto">
+            <table className="tnum w-full whitespace-nowrap text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <th className="py-2 pr-3 font-semibold">Ativo</th>
+                  <th className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">Valor atual</th>
+                  <th className="py-2 pr-3 text-right font-semibold">{mode === 'sem-vendas' ? 'Comprar' : 'Comprar / vender'}</th>
+                  <th className="py-2 text-right font-semibold">Novo valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {register.entries.map((e) => (
+                  <tr key={e.assetId} className="border-b border-slate-100 last:border-0 dark:border-slate-800/60">
+                    <td className="py-2 pr-3 font-medium">
+                      {e.name}
+                      {e.ticker && <span className="text-slate-400"> · {e.ticker}</span>}
+                    </td>
+                    <td className="hidden py-2 pr-3 text-right text-slate-500 dark:text-slate-400 sm:table-cell">{fmtBRL(e.oldValue)}</td>
+                    <td className={`py-2 pr-3 text-right font-bold ${e.delta < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {fmtBRLSigned(e.delta)}
+                    </td>
+                    <td className="py-2 text-right font-semibold">{fmtBRL(e.newValue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="tnum mt-3 text-sm font-semibold">
+            Patrimônio: {fmtBRL(patrimony)} →{' '}
+            {fmtBRL(patrimony + register.entries.reduce((sum, e) => sum + e.delta, 0))}
+          </p>
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setConfirmRegister(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={doRegister}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
+            >
+              {registerLabel}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

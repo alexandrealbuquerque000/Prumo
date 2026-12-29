@@ -1,4 +1,5 @@
-// Ativos: cadastro, edição, exclusão, busca, filtros e ordenação.
+// Ativos: cadastro, edição, exclusão, busca, filtros, ordenação e
+// colar posição da corretora (PastePosition).
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { SectionProps } from './props';
@@ -7,10 +8,12 @@ import { Asset, CURRENCIES, Currency, DEFAULT_SECTORS, GROUPS, Group } from '../
 import { classificationOf } from '../lib/domain';
 import { fmtBRL, fmtPct, inputValue, parseNumberInput } from '../lib/format';
 import { uid } from '../lib/storage';
+import { PastePositionButton } from './PastePosition';
 
 type SortKey = 'name' | 'currentPct' | 'idealPct' | 'diffPp' | 'value';
 
-export function Assets({ state, update, calc, notify }: SectionProps) {
+export function Assets(props: SectionProps) {
+  const { state, update, calc, notify } = props;
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('todos');
   const [currencyFilter, setCurrencyFilter] = useState<string>('todas');
@@ -85,13 +88,16 @@ export function Assets({ state, update, calc, notify }: SectionProps) {
       title="Ativos"
       subtitle={`${state.assets.length} cadastrados · % atual soma ${fmtPct(calc.sumCurrentPct)} · % ideal soma ${fmtPct(calc.sumIdealPct)}`}
       action={
-        <button
-          type="button"
-          onClick={() => setEditing('novo')}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          <Plus size={16} aria-hidden /> Novo ativo
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <PastePositionButton {...props} />
+          <button
+            type="button"
+            onClick={() => setEditing('novo')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            <Plus size={16} aria-hidden /> Novo ativo
+          </button>
+        </div>
       }
     >
       {/* Busca e filtros */}

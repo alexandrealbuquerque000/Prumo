@@ -2,8 +2,8 @@
 //
 // As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
 // chave apagaria a carteira de quem já usava o app. O conteúdo migrou de
-// v1 para v2 e para v3 (Prumo v2.1) dentro da mesma chave (validation.ts).
-//  - rebalanceia.state.v1   → estado atual (conteúdo v3)
+// até a v4 (Prumo v2.2, sem histórico) dentro da mesma chave (validation.ts).
+//  - rebalanceia.state.v1   → estado atual (conteúdo v4)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
 
@@ -25,7 +25,7 @@ export function uid(): string {
 
 export function emptyState(): AppState {
   return {
-    version: 3,
+    version: 4,
     assets: [],
     // Único plano embutido: o Padrão, como exemplo editável/duplicável.
     plans: [structuredClone(DEFAULT_PLAN)],
@@ -34,7 +34,6 @@ export function emptyState(): AppState {
     aporte: null,
     tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 },
     theme: 'sistema',
-    snapshots: [],
   };
 }
 

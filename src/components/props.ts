@@ -11,6 +11,13 @@ export interface SectionProps {
   aporte: number;
   notify: (message: string) => void;
   goTo: (tab: TabId) => void;
+  /**
+   * Oferece DESFAZER para uma ação que mexeu nos valores (registrar
+   * aporte, colar posição): guarda carteira+aporte de antes, em memória,
+   * sem criar histórico/snapshot. O botão fica visível em qualquer tela
+   * até ser usado ou dispensado.
+   */
+  offerUndo: (label: string, before: { assets: AppState['assets']; aporte: number | null }) => void;
 }
 
 export type TabId =
@@ -19,5 +26,4 @@ export type TabId =
   | 'rebalancear'
   | 'ativos'
   | 'simulador'
-  | 'historico'
   | 'ajustes';
