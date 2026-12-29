@@ -16,7 +16,7 @@ import {
   applyPlanToAssets,
   aporteToAlignNoSell,
   calcPortfolio,
-  patrimonyOf,
+  sumValues,
   postAportePct,
 } from './domain';
 import { validateState } from './validation';
@@ -63,10 +63,10 @@ test('patrimônio é sempre a soma dos valores dos ativos (sem manual)', () => {
     asset({ valueBRL: 2500.5 }),
     asset({ valueBRL: null, currentPct: 50 }),
   ];
-  approx(patrimonyOf(assets), 3500.5);
-  approx(patrimonyOf([]), 0);
+  approx(sumValues(assets), 3500.5);
+  approx(sumValues([]), 0);
   // Carteira só em %: patrimônio 0 até cadastrar valores.
-  approx(patrimonyOf([asset({ currentPct: 100 })]), 0);
+  approx(sumValues([asset({ currentPct: 100 })]), 0);
 });
 
 test('meta derivada de cada nível = soma das metas dos ativos', () => {

@@ -5,7 +5,10 @@
 O Prumo alinha sua carteira às metas que você definiu — por **ativo, grupo,
 classificação (Renda Fixa × Renda Variável), setor e moeda/dolarização
 (BRL × USD)**, sempre coerentes entre si — distribuindo cada aporte novo
-para quem está abaixo da meta, sem precisar vender nada. 100% local e privado, direto no navegador: sem
+para quem está abaixo da meta, sem precisar vender nada. **Não guarda
+patrimônio oficial**: o total varia com o mercado e qualquer base salva
+envelhece, então o foco é o rebalanceamento do momento — % atuais ×
+metas + o aporte de agora. 100% local e privado, direto no navegador: sem
 login, sem servidor, sem rastreamento, funciona **offline** depois da
 primeira visita (PWA instalável) e nenhuma chamada de rede é feita.
 
@@ -17,11 +20,15 @@ carteira.
 
 ## ✨ O que ele faz
 
-- **Painel** — patrimônio (**sempre a soma dos valores dos ativos**, sem
-  valor manual), aporte editável, **índice de alinhamento** 0–100, RF × RV,
-  dolarização atual × meta, maior posição e alertas de tolerância. Quando
-  algo passa da tolerância, aparece o cartão **"aporte que resolve"**:
-  quanto de aporte realinha sem vender, com botão que já abre a tela de
+- **Painel** — aporte do momento editável, **valor total agora (opcional,
+  só para visualizar)**, **índice de alinhamento** 0–100, RF × RV,
+  dolarização atual × meta, maior posição e alertas de tolerância. Sem
+  patrimônio oficial guardado: a soma dos valores salvos é só referência
+  a conferir, e ao reabrir um aviso leve pede conferir/atualizar a
+  posição (% atuais) antes de calcular — sem travar nada. Quando algo
+  passa da tolerância, aparece o cartão **"aporte que resolve"**: quanto
+  de aporte realinha sem vender sobre a base do momento (ou o pedido do
+  total agora, se ainda não houver base), com botão que já abre a tela de
   Aporte com esse valor e a distribuição pronta.
 - **Metas coerentes entre níveis** — a meta de cada **ativo** é a fonte
   única da verdade; grupo, classificação, setor e moeda são a **soma
@@ -40,13 +47,21 @@ carteira.
   atuais como plano** captura a soma derivada por grupo.
 - **Aporte nos dois modos da planilha**
   - *Sem vendas (coluna J):* rateia o aporte entre quem está abaixo da meta,
-    proporcional ao déficit. Nunca vende. Mostra o **% após o aporte**.
+    proporcional ao déficit. Nunca vende — e nem precisa do total: só
+    % atuais × metas + aporte. Mostra o **% após o aporte** quando há
+    base do momento.
   - *Com vendas (coluna K):* `K = (P+A)·ideal − P·atual`; negativo = vender.
+    Precisa de uma **base do momento** para o `P`: o **valor total agora
+    (só para visualizar)** — efêmero, nunca salvo, some ao fechar — ou a
+    soma dos valores salvos **conferida nesta sessão**. Sem base, as
+    colunas em R$ mostram "—" em vez de calcular sobre total velho.
   - Por ativo e agregado por grupo, classificação, setor e moeda, com resumo
     copiável para executar na corretora.
-  - **Registrar aporte feito** (nos dois modos): depois de executar,
-    aplica a distribuição aos valores dos ativos de uma vez, com prévia
-    antes → depois, confirmação e **desfazer** — sem criar histórico.
+  - **Registrar aporte feito** (nos dois modos): atalho para depois de
+    executar aplicar a distribuição aos valores salvos de uma vez, com
+    prévia antes → depois, confirmação e **desfazer** — sem criar
+    histórico e sem virar acompanhamento patrimonial (no mês seguinte,
+    confira a posição de novo).
 - **Checagem e tolerâncias** editáveis por nível (classificação 1,1 · grupo
   1,2 · setor 1,3 · ativo 1,5 · moeda 1,2), alertando **sobre e
   subalocação**; meta 0 com posição vira “fora do plano”, sem mascarar.
@@ -91,7 +106,8 @@ para servir na raiz de um domínio próprio).
 ## 🧮 Fórmulas
 
 O detalhamento está em [`docs/CALCULOS.md`](docs/CALCULOS.md). Resumo, com
-`P` = patrimônio atual e `A` = aporte:
+`P` = base do momento (total agora só para visualizar ou soma salva
+conferida nesta sessão — nunca patrimônio oficial guardado) e `A` = aporte:
 
 | Cálculo | Fórmula |
 |---|---|
@@ -108,10 +124,12 @@ O detalhamento está em [`docs/CALCULOS.md`](docs/CALCULOS.md). Resumo, com
 - Os dados vivem em `localStorage` nas chaves `rebalanceia.state.v1` /
   `rebalanceia.backup.v1` — mantidas do nome antigo de propósito, para a
   troca de nome não apagar a carteira de quem já usava o app; o conteúdo
-  migrou automaticamente até o formato atual (v4, Prumo 2.2), descartando
-  patrimônio manual, metas independentes por nível e o histórico de
-  snapshots (removido na v2.2) sem tocar na carteira, nos planos, nas
-  tolerâncias nem no tema. Apagar os dados do navegador apaga
+  migrou automaticamente até o formato atual (v4, Prumo 2.2+; a v2.3 não
+  mudou o formato salvo), descartando patrimônio manual, metas
+  independentes por nível e o histórico de snapshots (removido na v2.2)
+  sem tocar na carteira, nos planos, nas tolerâncias nem no tema. O
+  valor total agora (só para visualizar, v2.3) vive só na memória da
+  sessão: nunca é gravado, exportado nem usado como base no mês seguinte. Apagar os dados do navegador apaga
   a carteira — exporte o backup JSON de vez em quando.
 - O service worker só guarda em cache os arquivos do próprio site, para abrir
   offline. Veja [`SECURITY.md`](SECURITY.md).
@@ -127,6 +145,7 @@ src/
     domain.ts           núcleo de cálculo + plano Padrão (puro e testado)
     goals.ts            metas derivadas, redistribuição e normalização
     validation.ts       validação rigorosa + migração v1–v3 → v4
+    moment.ts           base do momento: total só para visualizar (efêmero)
     operations.ts       registrar aporte feito + cartão "aporte que resolve"
     position.ts         parser da posição colada da corretora (offline)
     storage.ts          localStorage e dados de exemplo

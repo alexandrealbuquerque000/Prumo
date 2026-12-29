@@ -286,7 +286,7 @@ export function Goals(props: SectionProps) {
                           : ''
                     }`}
                   >
-                    {Math.abs(row.tradeWithSell) > 0.005 ? fmtBRLSigned(row.tradeWithSell) : '—'}
+                    {props.base.total != null && Math.abs(row.tradeWithSell) > 0.005 ? fmtBRLSigned(row.tradeWithSell) : '—'}
                   </td>
                 </tr>
               ))}

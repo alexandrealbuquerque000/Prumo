@@ -1,7 +1,9 @@
-// Operações que mexem nos valores dos ativos (v2.2): registrar o aporte
-// feito e o cartão "aporte que resolve" do Painel. Funções puras, sem
-// React e sem rede — a tela só confirma a prévia e oferece DESFAZER
-// (nenhum histórico/snapshot é criado; o desfazer vive só na memória).
+// Operações que mexem nos valores dos ativos: registrar o aporte feito
+// (atalho para aplicar a distribuição do momento, sem prometer
+// acompanhamento patrimonial — v2.3) e o cartão "aporte que resolve" do
+// Painel. Funções puras, sem React e sem rede — a tela só confirma a
+// prévia e oferece DESFAZER (nenhum histórico/snapshot é criado; o
+// desfazer vive só na memória).
 
 import { Asset } from '../types';
 import { AssetCalc, EPS, aporteToAlignNoSell } from './domain';
@@ -87,34 +89,71 @@ export interface RegisterCheck {
   entries: DistributionEntry[];
 }
 
+export interface RegisterBase {
+  /** Base do momento (lib/moment.ts); null = total desconhecido agora. */
+  baseTotal: number | null;
+  /** Total só para visualizar digitado nesta sessão (nunca salvo). */
+  viewTotal: number | null;
+}
+
 /**
- * Dá para registrar? Sem nenhum valor em R$ (carteira só em %), somar o
- * aporte só nos compradores inventaria um patrimônio errado — então o
- * registro pede os valores antes (digitar em Ativos ou colar a posição
- * da corretora). Com valores, ativo sem valor conta R$ 0, como no resto
- * do app, e recebe a compra normalmente.
+ * Dá para registrar? Registrar é só um atalho para aplicar a
+ * distribuição do momento nos valores salvos — não transforma a soma
+ * salva em patrimônio oficial nem promete acompanhamento: no mês
+ * seguinte, confira a posição de novo antes de calcular.
+ *
+ * - Sem nenhum valor em R$ (carteira só em %), somar o aporte só nos
+ *   compradores inventaria valores — o registro pede os valores antes
+ *   (digitar em Ativos ou colar a posição). O total só para visualizar
+ *   NÃO substitui os valores: ele é efêmero e não vira valor de ativo.
+ * - Sem vendas, o delta é o rateio do aporte e não depende do total:
+ *   registra mesmo sem base do momento.
+ * - Com vendas, o delta foi calculado sobre a base do momento: sem base
+ *   (total não informado nem soma conferida) não registra chute; e se o
+ *   total de visualização difere da soma salva, somar deltas de outra
+ *   escala nos valores salvos desalinharia tudo — pede atualizar a
+ *   posição ou limpar o campo de visualização.
  */
 export function checkRegister(
   rows: AssetCalc[],
-  patrimony: number,
+  savedSum: number,
   aporte: number,
   mode: DistributionMode,
+  base: RegisterBase = { baseTotal: savedSum, viewTotal: null },
 ): RegisterCheck {
   const entries = planDistribution(rows, mode);
-  if (patrimony <= EPS) {
+  if (savedSum <= EPS) {
     return {
       ok: false,
       reason:
-        'Informe o valor em R$ dos ativos antes de registrar (em Ativos, dá para colar a posição da corretora). Sem valores, não dá para somar o aporte em cada ativo.',
+        'Informe o valor em R$ dos ativos antes de registrar (em Ativos, dá para colar a posição da corretora). O total só para visualizar não vira valor dos ativos — sem valores, não dá para somar o aporte em cada um.',
       entries,
     };
+  }
+  if (mode === 'com-vendas') {
+    if (base.baseTotal == null || base.baseTotal <= EPS) {
+      return {
+        ok: false,
+        reason:
+          'Para registrar com vendas, informe o valor total agora (só para visualizar) ou confira a posição salva nesta sessão — sem uma base do momento, a conta usaria um total velho.',
+        entries,
+      };
+    }
+    if (base.viewTotal != null && Math.abs(base.viewTotal - savedSum) > 0.01) {
+      return {
+        ok: false,
+        reason:
+          'O total só para visualizar difere da soma dos valores salvos: registrar com vendas somaria valores de outra escala nos ativos. Atualize a posição em Ativos (colar da corretora) ou limpe o campo de visualização para registrar.',
+        entries,
+      };
+    }
   }
   if (entries.length === 0) {
     return {
       ok: false,
       reason:
         mode === 'sem-vendas' && aporte <= EPS
-          ? 'Informe um aporte no Painel para registrar a distribuição.'
+          ? 'Informe um aporte para registrar a distribuição.'
           : 'Nenhuma compra ou venda para registrar neste modo.',
       entries,
     };
@@ -125,7 +164,11 @@ export function checkRegister(
 export type ResolveCard =
   | { kind: 'none' }
   | { kind: 'aporte'; amount: number; offenders: string[] }
-  | { kind: 'impossivel'; offenders: string[] };
+  | { kind: 'impossivel'; offenders: string[] }
+  // Passou da tolerância, mas sem base do momento não há valor em R$
+  // honesto para mostrar: o cartão pede o total agora / conferir a
+  // posição em vez de calcular sobre a soma salva velha.
+  | { kind: 'sem-base'; offenders: string[] };
 
 /**
  * Cartão "aporte que resolve" do Painel: só aparece quando algum ativo
@@ -134,16 +177,20 @@ export type ResolveCard =
  * vender (aporteToAlignNoSell), arredondado para cima em centavos.
  * Ativo fora do plano com posição nunca dilui até a meta 0: o cartão
  * avisa que só vendendo resolve. Subalocação sozinha não gera cartão
- * (quem está abaixo recebe o rateio de qualquer aporte).
+ * (quem está abaixo recebe o rateio de qualquer aporte). Sem base do
+ * momento (baseTotal null), o cartão vira pedido do total agora.
  */
-export function resolveAporteCard(rows: AssetCalc[], patrimony: number): ResolveCard {
+export function resolveAporteCard(rows: AssetCalc[], baseTotal: number | null): ResolveCard {
   const sobre = rows.filter((r) => r.status === 'sobre');
   const fora = rows.filter((r) => r.status === 'fora-do-plano');
   if (sobre.length === 0 && fora.length === 0) return { kind: 'none' };
   if (fora.length > 0) {
     return { kind: 'impossivel', offenders: fora.map((r) => r.asset.name) };
   }
-  const needed = aporteToAlignNoSell(rows, patrimony);
+  if (baseTotal == null || baseTotal <= EPS) {
+    return { kind: 'sem-base', offenders: sobre.map((r) => r.asset.name) };
+  }
+  const needed = aporteToAlignNoSell(rows, baseTotal);
   if (needed == null) {
     return { kind: 'impossivel', offenders: sobre.map((r) => r.asset.name) };
   }

@@ -14,7 +14,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AppState } from './types';
-import { calcPortfolio, patrimonyOf } from './lib/domain';
+import { calcPortfolio } from './lib/domain';
+import { baseForCalc, momentBase } from './lib/moment';
 import { loadState, saveState } from './lib/storage';
 import { SectionProps, TabId } from './components/props';
 import { Dashboard } from './components/Dashboard';
@@ -88,9 +89,30 @@ export default function App() {
     return () => media.removeEventListener('change', apply);
   }, [state.theme]);
 
-  const update = useCallback<SectionProps['update']>((patch) => {
-    setState((prev) => (typeof patch === 'function' ? patch(prev) : { ...prev, ...patch }));
-  }, []);
+  // Base do momento (v2.3): só memória da sessão, nunca salva. Ao
+  // reabrir, o total de visualização volta vazio e a soma salva volta a
+  // ser só referência a conferir — nada de confiar em total velho.
+  const [viewTotal, setViewTotal] = useState<number | null>(null);
+  const [baseConfirmed, setBaseConfirmed] = useState(false);
+  const [freshnessDismissed, setFreshnessDismissed] = useState(false);
+
+  const update = useCallback<SectionProps['update']>(
+    (patch) => {
+      const next = typeof patch === 'function' ? patch(state) : { ...state, ...patch };
+      // Mexeu na POSIÇÃO nesta sessão (colar posição, editar valor/%,
+      // registrar aporte, importar): a soma salva pode ser a base desta
+      // sessão. Editar só meta/grupo/setor não confirma posição nenhuma.
+      const posicaoMexida =
+        next.assets.length !== state.assets.length ||
+        next.assets.some((a, i) => {
+          const antes = state.assets[i];
+          return !antes || antes.id !== a.id || antes.valueBRL !== a.valueBRL || antes.currentPct !== a.currentPct;
+        });
+      if (posicaoMexida) setBaseConfirmed(true);
+      setState(next);
+    },
+    [state],
+  );
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -98,12 +120,14 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4000);
   }, []);
 
-  // Patrimônio é sempre a soma dos valores dos ativos (sem valor manual).
-  const patrimony = patrimonyOf(state.assets);
+  // Sem patrimônio oficial guardado: a base das contas em R$ é a do
+  // momento (total só para visualizar ou soma salva conferida nesta
+  // sessão); sem base, o cálculo em % segue exato e a tela pede o total.
+  const base = momentBase(state.assets, viewTotal, baseConfirmed);
   const aporte = state.aporte ?? 0;
   const calc = useMemo(
-    () => calcPortfolio(state.assets, patrimony, aporte, state.tolerances),
-    [state.assets, patrimony, aporte, state.tolerances],
+    () => calcPortfolio(state.assets, baseForCalc(base), aporte, state.tolerances),
+    [state.assets, base.total, aporte, state.tolerances],
   );
 
   const offerUndo = useCallback<SectionProps['offerUndo']>((label, before) => {
@@ -114,7 +138,12 @@ export default function App() {
     state,
     update,
     calc,
-    patrimony,
+    base,
+    viewTotal,
+    setViewTotal,
+    confirmSavedSum: () => setBaseConfirmed(true),
+    freshnessDismissed,
+    dismissFreshness: () => setFreshnessDismissed(true),
     aporte,
     notify,
     goTo: setTab,

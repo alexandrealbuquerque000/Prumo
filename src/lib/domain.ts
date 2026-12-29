@@ -49,15 +49,10 @@ export function sumValues(assets: Asset[]): number {
   return assets.reduce((s, a) => s + (a.valueBRL ?? 0), 0);
 }
 
-/**
- * Patrimônio atual (P): SEMPRE a soma dos valores em R$ dos ativos
- * (v2.1 — não existe mais valor manual de patrimônio). Carteira só em %
- * (nenhum valor informado) tem patrimônio 0 até os valores serem
- * cadastrados nos ativos; as distribuições em % continuam funcionando.
- */
-export function patrimonyOf(assets: Asset[]): number {
-  return sumValues(assets);
-}
+// Não existe patrimônio oficial guardado (v2.3): a soma dos valores
+// salvos (sumValues) é só uma referência que envelhece com o mercado.
+// A base das contas em R$ é a "base do momento" (lib/moment.ts): total
+// digitado só para visualizar ou soma salva conferida nesta sessão.
 
 /**
  * % atual efetivo de um ativo. Se algum ativo tem valor em R$, o % de
@@ -85,9 +80,9 @@ export interface AssetCalc {
   buyNoSell: number;
   /** R$ no modo com vendas; negativo = vender. */
   tradeWithSell: number;
-  /** Valor atual estimado em R$ (P × % atual). */
+  /** Valor estimado em R$ sobre a base do momento (base × % atual). */
   currentValue: number;
-  /** Valor-alvo em R$ após o aporte (P+A) × % ideal. */
+  /** Valor-alvo em R$ nesta conta do momento: (base+A) × % ideal. */
   targetValue: number;
 }
 
@@ -111,7 +106,8 @@ export function statusOf(currentPct: number, idealPct: number, tolerance: number
 }
 
 export interface PortfolioCalc {
-  patrimony: number;
+  /** Base do momento usada na conta (0 = desconhecida; ver lib/moment.ts). */
+  baseTotal: number;
   aporte: number;
   rows: AssetCalc[];
   sumCurrentPct: number;
@@ -125,7 +121,7 @@ export interface PortfolioCalc {
 /** Calcula o rebalanceamento completo, ativo a ativo. */
 export function calcPortfolio(
   assets: Asset[],
-  patrimony: number,
+  baseTotal: number,
   aporte: number,
   tolerances: Tolerances,
 ): PortfolioCalc {
@@ -139,7 +135,7 @@ export function calcPortfolio(
     // Fórmula J da planilha: A × déficit / Σ déficits positivos.
     const buyNoSell = sumDeficits > EPS ? (aporte * deficits[i]) / sumDeficits : 0;
     // Fórmula K da planilha: (P+A)·ideal − P·atual.
-    const tradeWithSell = ((patrimony + aporte) * idealPct - patrimony * currentPct) / 100;
+    const tradeWithSell = ((baseTotal + aporte) * idealPct - baseTotal * currentPct) / 100;
     return {
       asset,
       currentPct,
@@ -149,13 +145,13 @@ export function calcPortfolio(
       status: statusOf(currentPct, idealPct, tolerances.asset),
       buyNoSell,
       tradeWithSell,
-      currentValue: (patrimony * currentPct) / 100,
-      targetValue: ((patrimony + aporte) * idealPct) / 100,
+      currentValue: (baseTotal * currentPct) / 100,
+      targetValue: ((baseTotal + aporte) * idealPct) / 100,
     };
   });
 
   return {
-    patrimony,
+    baseTotal,
     aporte,
     rows,
     sumCurrentPct: currents.reduce((s, c) => s + c, 0),
@@ -263,7 +259,7 @@ export function alignmentScore(rows: AssetCalc[]): number {
  * Retorna null quando é impossível sem vender (ativo fora do plano com
  * posição: ideal 0 nunca é atingido só diluindo).
  */
-export function aporteToAlignNoSell(rows: AssetCalc[], patrimony: number): number | null {
+export function aporteToAlignNoSell(rows: AssetCalc[], baseTotal: number): number | null {
   let needed = 0;
   for (const r of rows) {
     if (r.idealPct <= EPS) {
@@ -271,15 +267,15 @@ export function aporteToAlignNoSell(rows: AssetCalc[], patrimony: number): numbe
       continue;
     }
     if (r.currentPct > r.idealPct) {
-      needed = Math.max(needed, patrimony * (r.currentPct / r.idealPct - 1));
+      needed = Math.max(needed, baseTotal * (r.currentPct / r.idealPct - 1));
     }
   }
   return needed;
 }
 
 /** % do ativo depois do aporte distribuído sem vendas (projeção imediata). */
-export function postAportePct(row: AssetCalc, patrimony: number, aporte: number): number {
-  const total = patrimony + aporte;
+export function postAportePct(row: AssetCalc, baseTotal: number, aporte: number): number {
+  const total = baseTotal + aporte;
   if (total <= EPS) return row.currentPct;
   return ((row.currentValue + row.buyNoSell) / total) * 100;
 }
@@ -337,7 +333,8 @@ export function applyPlanToAssets(plan: Plan, assets: Asset[]): PlanApplication 
 }
 
 export interface SimulationInput {
-  patrimony: number;
+  /** Ponto de partida hipotético (base do momento ou 0); não é guardado. */
+  startingTotal: number;
   monthlyAporte: number;
   months: number;
   /** Rentabilidade mensal em % (ex.: 0.8 = 0,8% a.m.), igual p/ todos. */
@@ -347,14 +344,14 @@ export interface SimulationInput {
 
 export interface SimulationMonth {
   month: number;
-  patrimony: number;
+  balance: number;
   totalAported: number;
   earnings: number;
 }
 
 export interface SimulationResult {
   series: SimulationMonth[];
-  finalPatrimony: number;
+  finalBalance: number;
   totalAported: number;
   earnings: number;
   /** Mês em que a meta é atingida (null se não atinge no período). */
@@ -367,26 +364,27 @@ export interface SimulationResult {
 }
 
 /**
- * Simulador de aportes futuros: patrimônio mês a mês (aporte no início do
- * mês, rentabilidade sobre o saldo) e projeção da alocação dirigindo os
- * aportes pelo rateio sem vendas.
+ * Simulador de aportes futuros: saldo hipotético mês a mês a partir do
+ * ponto de partida informado (aporte no início do mês, rentabilidade
+ * sobre o saldo) e projeção da alocação dirigindo os aportes pelo rateio
+ * sem vendas. Nada aqui é guardado nem promete acompanhamento patrimonial.
  */
 export function simulate(input: SimulationInput, assets: Asset[]): SimulationResult {
-  const { patrimony, monthlyAporte, months, monthlyReturnPct, goal } = input;
+  const { startingTotal, monthlyAporte, months, monthlyReturnPct, goal } = input;
   const r = monthlyReturnPct / 100;
   const series: SimulationMonth[] = [
-    { month: 0, patrimony, totalAported: 0, earnings: 0 },
+    { month: 0, balance: startingTotal, totalAported: 0, earnings: 0 },
   ];
-  let balance = patrimony;
-  let goalMonth: number | null = goal != null && patrimony >= goal ? 0 : null;
+  let balance = startingTotal;
+  let goalMonth: number | null = goal != null && startingTotal >= goal ? 0 : null;
   for (let m = 1; m <= months; m++) {
     balance = (balance + monthlyAporte) * (1 + r);
     const totalAported = monthlyAporte * m;
     series.push({
       month: m,
-      patrimony: balance,
+      balance,
       totalAported,
-      earnings: balance - patrimony - totalAported,
+      earnings: balance - startingTotal - totalAported,
     });
     if (goal != null && goalMonth == null && balance >= goal) goalMonth = m;
   }
@@ -394,7 +392,7 @@ export function simulate(input: SimulationInput, assets: Asset[]): SimulationRes
   // Projeção da alocação: valores por ativo crescem à mesma taxa e cada
   // aporte é rateado sem vendas pelos déficits do momento.
   const values = new Map<string, number>(
-    assets.map((a) => [a.id, (patrimony * currentPctOf(a, assets)) / 100]),
+    assets.map((a) => [a.id, (startingTotal * currentPctOf(a, assets)) / 100]),
   );
   for (let m = 1; m <= months; m++) {
     const total = [...values.values()].reduce((s, v) => s + v, 0);
@@ -419,7 +417,7 @@ export function simulate(input: SimulationInput, assets: Asset[]): SimulationRes
   const last = series[series.length - 1];
   return {
     series,
-    finalPatrimony: last.patrimony,
+    finalBalance: last.balance,
     totalAported: last.totalAported,
     earnings: last.earnings,
     goalMonth,

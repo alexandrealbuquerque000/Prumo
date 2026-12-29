@@ -104,11 +104,14 @@ export interface Plan {
 export type Theme = 'claro' | 'escuro' | 'sistema';
 
 /**
- * Estado salvo (localStorage/export). Versão 4 = Prumo v2.2: sem
- * patrimônio manual (patrimônio é sempre a soma dos valores dos ativos),
- * sem metas independentes por nível (só a meta de cada ativo existe; os
- * demais níveis são derivados) e sem histórico/snapshots (removidos na
- * v2.2). Estados v1–v3 são migrados na leitura descartando esses campos
+ * Estado salvo (localStorage/export). Versão 4 = Prumo v2.2+: sem
+ * patrimônio manual nem oficial guardado, sem metas independentes por
+ * nível (só a meta de cada ativo existe; os demais níveis são
+ * derivados) e sem histórico/snapshots (removidos na v2.2). A v2.3 NÃO
+ * muda este formato: o "valor total agora (só para visualizar)" vive só
+ * na memória da sessão (lib/moment.ts) e nunca entra aqui — carteira,
+ * planos, tolerâncias e tema salvos seguem intactos, sem migração.
+ * Estados v1–v3 são migrados na leitura descartando os campos antigos
  * sem tocar em carteira, planos, tolerâncias e tema (lib/validation.ts).
  */
 export interface AppState {

@@ -161,7 +161,7 @@ export function CurrentVsIdealBars({ rows }: { rows: BarRow[] }) {
   );
 }
 
-/** Linha de evolução do patrimônio simulado. */
+/** Linha de evolução do total simulado (hipótese, não acompanhamento). */
 export function LineChart({
   points,
   formatY,

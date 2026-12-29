@@ -8,7 +8,7 @@ import {
   calcPortfolio,
   checkRatio,
   currentPctOf,
-  patrimonyOf,
+  sumValues,
   simulate,
   statusOf,
 } from './domain';
@@ -103,9 +103,9 @@ test('% atual: com valores informados, ativo sem valor conta 0% (soma coerente)'
 
 test('patrimônio: sempre a soma dos valores dos ativos', () => {
   const comValores = [asset({ valueBRL: 100 }), asset({ valueBRL: 250 })];
-  approx(patrimonyOf(comValores), 350);
-  approx(patrimonyOf([asset({ currentPct: 100 })]), 0);
-  approx(patrimonyOf([]), 0);
+  approx(sumValues(comValores), 350);
+  approx(sumValues([asset({ currentPct: 100 })]), 0);
+  approx(sumValues([]), 0);
 });
 
 test('checagem: ideal 0 com posição não mascara (∞ e fora do plano)', () => {
@@ -206,19 +206,19 @@ test('aplicar plano: grupo sem ativo vira não alocado; ideal zerado usa % atual
 
 test('simulador: aportes + rentabilidade e mês da meta', () => {
   const r = simulate(
-    { patrimony: 1000, monthlyAporte: 100, months: 12, monthlyReturnPct: 0, goal: 2000 },
+    { startingTotal: 1000, monthlyAporte: 100, months: 12, monthlyReturnPct: 0, goal: 2000 },
     [],
   );
-  approx(r.finalPatrimony, 2200);
+  approx(r.finalBalance, 2200);
   approx(r.totalAported, 1200);
   approx(r.earnings, 0);
   assert.equal(r.goalMonth, 10);
 
   const comJuros = simulate(
-    { patrimony: 0, monthlyAporte: 100, months: 1, monthlyReturnPct: 10, goal: null },
+    { startingTotal: 0, monthlyAporte: 100, months: 1, monthlyReturnPct: 10, goal: null },
     [],
   );
-  approx(comJuros.finalPatrimony, 110);
+  approx(comJuros.finalBalance, 110);
   assert.equal(comJuros.goalMonth, null);
 });
 
@@ -228,7 +228,7 @@ test('simulador: aportes sem vendas aproximam a alocação do ideal', () => {
     asset({ currentPct: 0, idealPct: 50 }),
   ];
   const r = simulate(
-    { patrimony: 1000, monthlyAporte: 1000, months: 1, monthlyReturnPct: 0, goal: null },
+    { startingTotal: 1000, monthlyAporte: 1000, months: 1, monthlyReturnPct: 0, goal: null },
     assets,
   );
   // Todo o aporte vai para o ativo subalocado: 1000/1000 → 50%/50%.

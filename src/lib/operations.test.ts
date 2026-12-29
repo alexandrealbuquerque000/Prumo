@@ -1,9 +1,9 @@
-// Testes da v2.2: registrar aporte feito (+ desfazer pela carteira
+// Testes de registrar aporte feito (+ desfazer pela carteira
 // anterior), cartão "aporte que resolve" e parser da posição colada.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Asset } from '../types';
-import { calcPortfolio, patrimonyOf } from './domain';
+import { calcPortfolio, sumValues } from './domain';
 import {
   applyDistribution,
   checkRegister,
@@ -35,8 +35,8 @@ const carteira = (): Asset[] => [
 
 test('registrar aporte sem vendas: aplica aos valores e soma fecha o aporte', () => {
   const assets = carteira();
-  const calc = calcPortfolio(assets, patrimonyOf(assets), 2000, TOL);
-  const check = checkRegister(calc.rows, patrimonyOf(assets), 2000, 'sem-vendas');
+  const calc = calcPortfolio(assets, sumValues(assets), 2000, TOL);
+  const check = checkRegister(calc.rows, sumValues(assets), 2000, 'sem-vendas');
   assert.equal(check.ok, true);
   // Só B está abaixo da meta: recebe os R$ 2.000 inteiros.
   assert.deepEqual(
@@ -44,22 +44,22 @@ test('registrar aporte sem vendas: aplica aos valores e soma fecha o aporte', ()
     [['b', 2000, 4000, 6000]],
   );
   const depois = applyDistribution(assets, check.entries);
-  assert.equal(patrimonyOf(depois), 12000);
+  assert.equal(sumValues(depois), 12000);
   assert.equal(depois.find((a) => a.id === 'a')!.valueBRL, 6000); // intacto
   // Desfazer = restaurar a carteira anterior (guardada em memória pela tela).
-  assert.equal(patrimonyOf(assets), 10000);
+  assert.equal(sumValues(assets), 10000);
   assert.equal(assets.find((a) => a.id === 'b')!.valueBRL, 4000);
 });
 
 test('registrar com vendas: compra e venda levam ao ideal, sem valor negativo', () => {
   const assets = carteira();
-  const calc = calcPortfolio(assets, patrimonyOf(assets), 0, TOL);
-  const check = checkRegister(calc.rows, patrimonyOf(assets), 0, 'com-vendas');
+  const calc = calcPortfolio(assets, sumValues(assets), 0, TOL);
+  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas');
   assert.equal(check.ok, true);
   const depois = applyDistribution(assets, check.entries);
   assert.equal(depois.find((a) => a.id === 'a')!.valueBRL, 5000);
   assert.equal(depois.find((a) => a.id === 'b')!.valueBRL, 5000);
-  assert.equal(patrimonyOf(depois), 10000);
+  assert.equal(sumValues(depois), 10000);
 });
 
 test('registrar: centavos fecham exatos mesmo com rateio quebrado', () => {
@@ -191,4 +191,76 @@ test('colar posição: ambíguo e desconhecido vão para não reconhecidos, sem 
   assert.match(unmatched[1].reason, /não cadastrado/);
   assert.match(unmatched[2].reason, /sem valor/);
   assert.match(unmatched[3].reason, /negativo/);
+});
+
+// --- v2.3: registrar/cartão com a base do momento ---
+
+test('registrar sem vendas não precisa de base do momento (delta = rateio do aporte)', () => {
+  const assets = carteira();
+  const calc = calcPortfolio(assets, 0, 2000, TOL); // sem base: total desconhecido
+  const check = checkRegister(calc.rows, sumValues(assets), 2000, 'sem-vendas', {
+    baseTotal: null,
+    viewTotal: null,
+  });
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.entries.map((e) => [e.assetId, e.delta]), [['b', 2000]]);
+});
+
+test('registrar com vendas sem base do momento é recusado (nada de total velho)', () => {
+  const assets = carteira();
+  const calc = calcPortfolio(assets, 0, 0, TOL);
+  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas', {
+    baseTotal: null,
+    viewTotal: null,
+  });
+  assert.equal(check.ok, false);
+  assert.match(check.reason!, /total agora|confira a posição/);
+});
+
+test('registrar com vendas: total de visualização diferente da soma salva é recusado', () => {
+  const assets = carteira(); // soma salva R$ 10.000
+  const calc = calcPortfolio(assets, 120000, 0, TOL); // conta na escala dos R$ 120 mil
+  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas', {
+    baseTotal: 120000,
+    viewTotal: 120000,
+  });
+  assert.equal(check.ok, false);
+  assert.match(check.reason!, /difere da soma/);
+  // Total digitado igual à soma salva: registra normalmente.
+  const calcIgual = calcPortfolio(assets, 10000, 0, TOL);
+  const ok = checkRegister(calcIgual.rows, sumValues(assets), 0, 'com-vendas', {
+    baseTotal: 10000,
+    viewTotal: 10000,
+  });
+  assert.equal(ok.ok, true);
+});
+
+test('total só para visualizar não vira valor de ativo em carteira só em %', () => {
+  const assets = [
+    asset({ id: 'a', name: 'A', currentPct: 60, idealPct: 50 }),
+    asset({ id: 'b', name: 'B', currentPct: 40, idealPct: 50 }),
+  ];
+  const calc = calcPortfolio(assets, 10000, 2000, TOL);
+  const check = checkRegister(calc.rows, 0, 2000, 'sem-vendas', {
+    baseTotal: 10000,
+    viewTotal: 10000,
+  });
+  assert.equal(check.ok, false);
+  assert.match(check.reason!, /não vira valor/);
+});
+
+test('cartão sem base do momento pede o total agora em vez de inventar valor', () => {
+  const fora = [
+    asset({ id: 'a', name: 'Ativo A', valueBRL: 8000, idealPct: 50 }),
+    asset({ id: 'b', name: 'Ativo B', valueBRL: 2000, idealPct: 50 }),
+  ];
+  const card = resolveAporteCard(calcPortfolio(fora, 0, 0, TOL).rows, null);
+  assert.equal(card.kind, 'sem-base');
+  if (card.kind === 'sem-base') assert.deepEqual(card.offenders, ['Ativo A']);
+  // Fora do plano continua impossível mesmo sem base (não depende de total).
+  const legado = [
+    asset({ id: 'a', name: 'Legado', valueBRL: 1000, idealPct: 0 }),
+    asset({ id: 'b', name: 'Ativo B', valueBRL: 9000, idealPct: 100 }),
+  ];
+  assert.equal(resolveAporteCard(calcPortfolio(legado, 0, 0, TOL).rows, null).kind, 'impossivel');
 });

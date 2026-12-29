@@ -1,15 +1,15 @@
 {
   "name": "prumo",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
-  "description": "Prumo — metas coerentes entre níveis (a meta do ativo é a fonte única) e aporte sem vender à toa. 100% local e privado, direto no navegador.",
+  "description": "Prumo — rebalanceamento do momento: % atuais × metas (a meta do ativo é a fonte única) + aporte, sem patrimônio oficial guardado. 100% local e privado, direto no navegador.",
   "license": "MIT",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx --test src/lib/domain.test.ts src/lib/goals.test.ts src/lib/validation.test.ts src/lib/operations.test.ts",
+    "test": "tsx --test src/lib/domain.test.ts src/lib/goals.test.ts src/lib/validation.test.ts src/lib/operations.test.ts src/lib/moment.test.ts src/lib/format.test.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

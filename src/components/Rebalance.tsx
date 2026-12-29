@@ -1,12 +1,18 @@
-// Aporte: distribuição sem vendas × com vendas, por ativo e agregada por
-// grupo, classificação, setor e moeda. O modo padrão é sem vendas —
-// rebalancear com dinheiro novo, sem vender à toa. Depois de executar na
-// corretora, "Registrar aporte feito" aplica a distribuição aos valores
-// dos ativos de uma vez (prévia + confirmação + desfazer, sem histórico).
+// Aporte do momento (v2.3): % atuais × metas + aporte de agora →
+// distribuição sem vendas × com vendas, por ativo e agregada por grupo,
+// classificação, setor e moeda. O modo padrão é sem vendas — rebalancear
+// com dinheiro novo, sem vender à toa, e ele nem precisa do total. O
+// "valor total agora (só para visualizar)" é efêmero (sessão, nunca
+// salvo) e só serve para enxergar em R$ o que depende do total. Depois
+// de executar na corretora, "Registrar aporte feito" é um atalho para
+// aplicar a distribuição aos valores salvos de uma vez (prévia +
+// confirmação + desfazer, sem histórico e sem virar acompanhamento
+// patrimonial: no mês seguinte, confira a posição de novo).
 import { useMemo, useState } from 'react';
 import { CheckCheck, ClipboardCopy, Info } from 'lucide-react';
 import { SectionProps } from './props';
-import { Card, EmptyState, Modal, StatusBadge } from './ui';
+import { Card, EmptyState, Modal, NumberField, StatusBadge } from './ui';
+import { FreshnessNotice, ViewTotalField } from './ViewTotal';
 import { AggregateTable } from './AggregateTable';
 import { CurrentVsIdealBars, Donut } from './charts';
 import { aporteToAlignNoSell, byClassification, byCurrency, byGroup, bySector, postAportePct } from '../lib/domain';
@@ -16,14 +22,18 @@ import { applyDistribution, checkRegister } from '../lib/operations';
 type Mode = 'sem-vendas' | 'com-vendas';
 type View = 'grupo' | 'classificacao' | 'setor' | 'moeda';
 
-export function Rebalance({ state, update, calc, patrimony, aporte, notify, offerUndo }: SectionProps) {
+export function Rebalance(props: SectionProps) {
+  const { state, update, calc, base, aporte, notify, offerUndo } = props;
   const [mode, setMode] = useState<Mode>('sem-vendas');
   const [view, setView] = useState<View>('grupo');
   const [onlyTrades, setOnlyTrades] = useState(true);
   const [confirmRegister, setConfirmRegister] = useState(false);
 
   // Registrar o que foi executado: prévia dos valores antes → depois.
-  const register = checkRegister(calc.rows, patrimony, aporte, mode);
+  const register = checkRegister(calc.rows, base.savedSum, aporte, mode, {
+    baseTotal: base.total,
+    viewTotal: base.viewTotal,
+  });
   const registerLabel =
     mode === 'sem-vendas' ? 'Registrar aporte feito' : 'Registrar rebalanceamento feito';
   const doRegister = () => {
@@ -37,7 +47,7 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
     // o mesmo aporte duas vezes). Desfazer restaura os dois.
     update({ assets: applyDistribution(state.assets, register.entries), aporte: null });
     setConfirmRegister(false);
-    notify('Valores atualizados. Se foi engano, use Desfazer.');
+    notify('Distribuição aplicada aos valores salvos. Se foi engano, use Desfazer.');
   };
 
   const aggregates = useMemo(() => {
@@ -53,22 +63,37 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
     }
   }, [view, calc.rows, state.tolerances]);
 
+  const withSellKnown = base.total != null;
   const tradeRows = useMemo(() => {
     const amount = (r: (typeof calc.rows)[number]) => (mode === 'sem-vendas' ? r.buyNoSell : r.tradeWithSell);
     return [...calc.rows]
-      .filter((r) => !onlyTrades || Math.abs(amount(r)) > 0.005)
-      .sort((a, b) => Math.abs(amount(b)) - Math.abs(amount(a)));
-  }, [calc.rows, mode, onlyTrades]);
+      .filter((r) => !onlyTrades || mode === 'com-vendas' && !withSellKnown || Math.abs(amount(r)) > 0.005)
+      .sort((a, b) =>
+        mode === 'com-vendas' && !withSellKnown
+          ? Math.abs(b.diffPp) - Math.abs(a.diffPp)
+          : Math.abs(amount(b)) - Math.abs(amount(a)),
+      );
+  }, [calc.rows, mode, onlyTrades, withSellKnown]);
 
   const copySummary = async () => {
+    if (mode === 'com-vendas' && base.total == null) {
+      notify('Informe o valor total agora (só para visualizar) para copiar o modo com vendas em R$.');
+      return;
+    }
     const lines = tradeRows.map((r) => {
       const v = mode === 'sem-vendas' ? r.buyNoSell : r.tradeWithSell;
       const verb = v >= 0 ? 'Comprar' : 'Vender';
       return `${verb} ${fmtBRL(Math.abs(v))} — ${r.asset.name}${r.asset.ticker ? ` (${r.asset.ticker})` : ''}`;
     });
+    const baseLine =
+      base.source === 'visualizacao'
+        ? `Total agora (só para visualizar): ${fmtBRL(base.total ?? 0)} · aporte ${fmtBRL(aporte)}`
+        : base.source === 'soma-conferida'
+          ? `Soma conferida nesta sessão: ${fmtBRL(base.savedSum)} · aporte ${fmtBRL(aporte)}`
+          : `Aporte ${fmtBRL(aporte)} (sem total informado)`;
     const text = [
       `Prumo — ${mode === 'sem-vendas' ? 'aporte sem vendas' : 'rebalanceamento com vendas'}`,
-      `Patrimônio ${fmtBRL(patrimony)} · aporte ${fmtBRL(aporte)}`,
+      baseLine,
       ...lines,
     ].join('\n');
     try {
@@ -89,9 +114,16 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
 
   return (
     <div className="space-y-4">
+      <FreshnessNotice {...props} />
       <Card
-        title="Como distribuir o aporte"
-        subtitle={`Patrimônio ${fmtBRL(patrimony)} · aporte ${fmtBRL(aporte)} · total após aporte ${fmtBRL(patrimony + aporte)}`}
+        title="Como distribuir o aporte de agora"
+        subtitle={
+          base.source === 'visualizacao'
+            ? `Aporte ${fmtBRL(aporte)} · total agora só para visualizar: ${fmtBRL(base.total ?? 0)} (não é salvo)`
+            : base.source === 'soma-conferida'
+              ? `Aporte ${fmtBRL(aporte)} · soma conferida nesta sessão: ${fmtBRL(base.savedSum)}`
+              : `Aporte ${fmtBRL(aporte)} · sem total informado: sem vendas já distribui; com vendas pede o total agora`
+        }
         action={
           <button
             type="button"
@@ -102,6 +134,17 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
           </button>
         }
       >
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <NumberField
+            label="Aporte de agora (R$)"
+            value={state.aporte}
+            onCommit={(v) => update({ aporte: v })}
+            placeholder="Ex.: 2.000"
+            hint="O dinheiro novo deste momento."
+          />
+          <ViewTotalField viewTotal={props.viewTotal} setViewTotal={props.setViewTotal} />
+        </div>
+
         <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Modo de rebalanceamento">
           <button
             type="button"
@@ -132,12 +175,19 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
           >
             <span className="font-bold">Com vendas — até o ideal</span>
             <span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">
-              Leva cada ativo ao % ideal sobre o patrimônio pós-aporte:
-              (P+A)·ideal − P·atual (fórmula K). Negativo = vender.
+              Leva cada ativo ao % ideal nesta conta do momento:
+              (total+A)·ideal − total·atual (fórmula K). Negativo = vender.
+              Precisa do total agora ou da soma conferida.
             </span>
             <span className="tnum mt-2 block text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-              Compras {fmtBRL(calc.rows.reduce((s, r) => s + Math.max(r.tradeWithSell, 0), 0))} · Vendas{' '}
-              {fmtBRL(Math.abs(calc.rows.reduce((s, r) => s + Math.min(r.tradeWithSell, 0), 0)))}
+              {withSellKnown ? (
+                <>
+                  Compras {fmtBRL(calc.rows.reduce((s, r) => s + Math.max(r.tradeWithSell, 0), 0))} · Vendas{' '}
+                  {fmtBRL(Math.abs(calc.rows.reduce((s, r) => s + Math.min(r.tradeWithSell, 0), 0)))}
+                </>
+              ) : (
+                'Informe o total agora para ver compras/vendas em R$'
+              )}
             </span>
           </button>
         </div>
@@ -151,20 +201,23 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
         {aporte <= 0 && mode === 'sem-vendas' && (
           <p className="mt-3 flex gap-2 text-sm text-slate-500 dark:text-slate-400">
             <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
-            Informe um aporte no Painel para ver a distribuição em R$.
+            Informe o aporte de agora para ver a distribuição em R$.
           </p>
         )}
 
         {(() => {
-          const needed = aporteToAlignNoSell(calc.rows, patrimony);
+          const needed = base.total == null ? null : aporteToAlignNoSell(calc.rows, base.total);
+          const impossivel = aporteToAlignNoSell(calc.rows, 1) == null;
           return (
             <p className="mt-3 flex gap-2 text-sm text-slate-500 dark:text-slate-400">
               <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
-              {needed == null
+              {impossivel
                 ? 'Alinhar 100% sem vender é impossível enquanto houver ativo fora do plano (meta 0) com posição — ele só sai vendendo.'
-                : needed <= 0.005
-                  ? 'A carteira já está nas metas: nenhum aporte é necessário para alinhar.'
-                  : `Para alinhar sem vender nada seriam ≈ ${fmtBRL(needed)} de aporte (diluindo quem passou da meta). Com menos, o rateio aproxima todo mundo proporcionalmente.`}
+                : needed == null
+                  ? 'Quanto aporte alinharia sem vender depende do total: informe o valor total agora (só para visualizar) ou confira a posição salva. A distribuição sem vendas acima não precisa dele.'
+                  : needed <= 0.005
+                    ? 'A carteira já está nas metas: nenhum aporte é necessário para alinhar.'
+                    : `Para alinhar sem vender nada seriam ≈ ${fmtBRL(needed)} de aporte sobre a base do momento (diluindo quem passou da meta). Com menos, o rateio aproxima todo mundo proporcionalmente.`}
             </p>
           );
         })()}
@@ -180,7 +233,7 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
           </button>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {register.ok
-              ? 'Já executou na corretora? Aplica esta distribuição aos valores dos ativos de uma vez, com prévia e desfazer.'
+              ? 'Já executou na corretora? Atalho: aplica esta distribuição aos valores salvos de uma vez, com prévia e desfazer. Não vira acompanhamento patrimonial — no mês que vem, confira a posição de novo.'
               : register.reason}
           </p>
         </div>
@@ -231,14 +284,18 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
                     <td className="py-2 pr-3 text-right">{fmtCheck(r.check)}</td>
                     <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
                     <td className="py-2 pr-3 text-right text-slate-500 dark:text-slate-400">
-                      {fmtPct(
-                        mode === 'sem-vendas'
-                          ? postAportePct(r, patrimony, aporte)
-                          : r.idealPct,
-                      )}
+                      {mode === 'com-vendas'
+                        ? fmtPct(r.idealPct)
+                        : base.total == null
+                          ? '—'
+                          : fmtPct(postAportePct(r, base.total, aporte))}
                     </td>
                     <td className={`py-2 text-right font-bold ${v < -0.005 ? 'text-rose-600 dark:text-rose-400' : v > 0.005 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
-                      {Math.abs(v) > 0.005 ? fmtBRLSigned(v) : '—'}
+                      {mode === 'com-vendas' && !withSellKnown
+                        ? '—'
+                        : Math.abs(v) > 0.005
+                          ? fmtBRLSigned(v)
+                          : '—'}
                     </td>
                   </tr>
                 );
@@ -291,6 +348,7 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
 
         <AggregateTable
           rows={aggregates.rows}
+          withSellKnown={withSellKnown}
           toleranceLabel={
             aggregates.tol != null
               ? `Tolerância de ${aggregates.label}: ${aggregates.tol.toLocaleString('pt-BR')}× — sobrealocado acima dela, subalocado abaixo de ${(1 / aggregates.tol).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}×. Editável em Ajustes.`
@@ -302,11 +360,12 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
       {confirmRegister && (
         <Modal title={`${registerLabel}?`} onClose={() => setConfirmRegister(false)} wide>
           <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-            Os valores dos ativos abaixo serão atualizados de uma vez
+            Atalho do momento: os valores salvos dos ativos abaixo serão atualizados de uma vez
             {mode === 'sem-vendas'
               ? ` e o aporte de ${fmtBRL(aporte)} será zerado (já executado)`
               : ' e o aporte será zerado'}
-            . Dá para desfazer logo depois. Nenhum histórico é criado.
+            . Dá para desfazer logo depois. Nenhum histórico é criado e a soma resultante não vira
+            patrimônio oficial — o mercado varia, então confira a posição antes do próximo aporte.
           </p>
           <div className="max-h-[50vh] overflow-y-auto">
             <table className="tnum w-full whitespace-nowrap text-sm">
@@ -336,8 +395,8 @@ export function Rebalance({ state, update, calc, patrimony, aporte, notify, offe
             </table>
           </div>
           <p className="tnum mt-3 text-sm font-semibold">
-            Patrimônio: {fmtBRL(patrimony)} →{' '}
-            {fmtBRL(patrimony + register.entries.reduce((sum, e) => sum + e.delta, 0))}
+            Soma dos valores salvos (referência): {fmtBRL(base.savedSum)} →{' '}
+            {fmtBRL(base.savedSum + register.entries.reduce((sum, e) => sum + e.delta, 0))}
           </p>
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button

@@ -40,7 +40,8 @@ export function fmtCheck(ratio: number): string {
 }
 
 /**
- * Lê um campo numérico digitado: aceita "1.234,56", "1234.56", "7,5".
+ * Lê um campo numérico digitado: aceita "1.234,56", "112.500" (ponto de
+ * milhar pt-BR, como nos placeholders), "1234.56", "7,5".
  * Retorna null para vazio e NaN para texto inválido.
  */
 export function parseNumberInput(raw: string): number | null {
@@ -50,6 +51,10 @@ export function parseNumberInput(raw: string): number | null {
   if (s.includes(',')) {
     // Vírgula decimal: pontos são separadores de milhar.
     normalized = s.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    // Só pontos em grupos de 3: milhar pt-BR ("112.500" = 112500, não
+    // 112,5) — mesmo critério do parser de posição colada.
+    normalized = s.replace(/\./g, '');
   }
   const n = Number(normalized);
   return Number.isFinite(n) ? n : NaN;

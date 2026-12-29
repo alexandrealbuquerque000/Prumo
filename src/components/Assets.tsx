@@ -13,7 +13,7 @@ import { PastePositionButton } from './PastePosition';
 type SortKey = 'name' | 'currentPct' | 'idealPct' | 'diffPp' | 'value';
 
 export function Assets(props: SectionProps) {
-  const { state, update, calc, notify } = props;
+  const { state, update, calc, notify, base } = props;
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('todos');
   const [currencyFilter, setCurrencyFilter] = useState<string>('todas');
@@ -147,7 +147,7 @@ export function Assets(props: SectionProps) {
                 <SortHeader label="Ativo" sort="name" />
                 <th className="py-2 pr-3 font-semibold">Grupo · Setor</th>
                 <th className="py-2 pr-3 font-semibold">Moeda</th>
-                <SortHeader label="Valor atual" sort="value" className="text-right" />
+                <SortHeader label="Valor salvo / estimado" sort="value" className="text-right" />
                 <SortHeader label="% atual" sort="currentPct" className="text-right" />
                 <SortHeader label="% ideal" sort="idealPct" className="text-right" />
                 <th className="py-2 pr-3 font-semibold">Situação</th>
@@ -169,8 +169,16 @@ export function Assets(props: SectionProps) {
                   </td>
                   <td className="py-2 pr-3">{r.asset.currency}</td>
                   <td className="py-2 pr-3 text-right">
-                    {r.asset.valueBRL != null ? fmtBRL(r.asset.valueBRL) : fmtBRL(r.currentValue)}
-                    {r.asset.valueBRL == null && <div className="text-xs text-slate-400">estimado pelo %</div>}
+                    {r.asset.valueBRL != null
+                      ? fmtBRL(r.asset.valueBRL)
+                      : base.total != null
+                        ? fmtBRL(r.currentValue)
+                        : '—'}
+                    {r.asset.valueBRL == null && (
+                      <div className="text-xs text-slate-400">
+                        {base.total != null ? 'estimado pelo % sobre o total do momento' : 'sem valor salvo'}
+                      </div>
+                    )}
                   </td>
                   <td className="py-2 pr-3 text-right font-semibold">{fmtPct(r.currentPct)}</td>
                   <td className="py-2 pr-3 text-right">{fmtPct(r.idealPct)}</td>

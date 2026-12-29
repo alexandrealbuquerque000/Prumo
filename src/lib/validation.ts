@@ -177,7 +177,7 @@ function migratePlans(plans: Plan[]): Plan[] {
 
 /**
  * Valida um objeto desconhecido como estado completo do Prumo.
- * Aceita v4 (atual, Prumo v2.2), v3, v2 (metas independentes por nível
+ * Aceita v4 (atual, Prumo v2.2+; a v2.3 não mudou o formato salvo), v3, v2 (metas independentes por nível
  * e patrimônio manual) e v1 (nome antigo), migrando as antigas:
  *  - patrimônio manual/modo, metas por nível e o histórico/snapshots
  *    (removidos na v2.2) são DESCARTADOS com segurança — mesmo se o
@@ -273,9 +273,11 @@ export function validateState(raw: unknown): ValidationResult {
 
   // Campos descontinuados: goals, manualPatrimony, patrimonyMode e
   // snapshots são simplesmente ignorados na migração — mesmo se
-  // vierem estranhos, não quebram nem apagam a carteira. O patrimônio
-  // passa a ser a soma dos ativos e as metas dos níveis derivam das
-  // metas dos ativos (fonte única).
+  // vierem estranhos, não quebram nem apagam a carteira. Não há
+  // patrimônio oficial guardado (v2.3: o total só para visualizar nem
+  // entra no estado) e as metas dos níveis derivam das metas dos
+  // ativos (fonte única). Um eventual campo de total de visualização
+  // num arquivo é ignorado como qualquer campo desconhecido.
   const aporte = nullableMoney(root.aporte);
   if (aporte === undefined) errors.push('Aporte inválido ou negativo.');
 

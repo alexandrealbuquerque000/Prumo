@@ -1,14 +1,31 @@
 # Cálculos do Prumo
 
-Notação: `P` = patrimônio atual (R$), `A` = aporte (R$). Percentuais são
-sempre sobre o patrimônio, como na planilha original — sem conversão cambial:
-ativo em USD entra pelo seu % sobre o patrimônio em R$.
+Notação: `P` = base do momento (R$), `A` = aporte (R$). Percentuais são
+sempre sobre o total da carteira, como na planilha original — sem
+conversão cambial: ativo em USD entra pelo seu % sobre o total em R$.
 
-## Patrimônio e % atual de cada ativo
+## Sem patrimônio oficial: a base do momento (v2.3)
 
-O patrimônio `P` é **sempre a soma dos valores em R$ dos ativos** (não
-existe valor manual). Carteira só em % (nenhum valor informado) tem
-`P = 0` até os valores serem cadastrados.
+O Prumo **não guarda patrimônio oficial** nem calcula um total somando
+aportes: o mercado varia e qualquer base salva envelhece. O cálculo do
+momento é **% atuais × metas + aporte de agora**. Para as contas que
+precisam de um total em R$ (modo com vendas, % após o aporte, aporte
+para alinhar), `P` é a **base do momento**, que só vem de:
+
+1. **Valor total agora (só para visualizar)**: digitado na hora, vive só
+   na memória da sessão — nunca é salvo, exportado, somado com o aporte
+   como verdade nem usado como base no mês seguinte. Fechou/reabriu, o
+   campo volta vazio.
+2. **Soma dos valores salvos conferida nesta sessão** (botão "conferi",
+   colar posição, editar valores, registrar aporte).
+
+Sem nenhuma das duas, `P` é **desconhecido**: a distribuição sem vendas
+continua exata (não usa `P`) e o que depende de `P` mostra "—" e pede o
+total agora, em vez de calcular sobre a soma salva antiga. Ao reabrir, a
+soma salva volta a ser só referência e um aviso leve pede
+conferir/atualizar a posição (% atuais) antes de calcular.
+
+## % atual de cada ativo
 
 1. Se algum ativo tem **valor em R$**, o % atual de todos deriva dos
    valores: `valor ÷ soma dos valores` (quem não tem valor conta 0% —
@@ -50,12 +67,13 @@ comprar = A × déficit ÷ Σ déficits positivos
 
 Nunca é negativo e a soma é exatamente o aporte (quando há algum déficit).
 É um rateio proporcional puro: não considera o tamanho do aporte em relação
-ao patrimônio, então um aporte pequeno não “completa” ninguém até o ideal —
+ao total, então um aporte pequeno não “completa” ninguém até o ideal —
 ele aproxima todo mundo proporcionalmente.
 
 ## Com vendas (fórmula K da planilha)
 
-Leva cada ativo exatamente ao % ideal sobre o patrimônio pós-aporte:
+Leva cada ativo exatamente ao % ideal nesta conta do momento (sobre
+`P + A`, com `P` = base do momento):
 
 ```
 comprar/vender = (P + A) × ideal − P × atual
@@ -96,15 +114,19 @@ silêncio.
 
 Na migração de estados antigos (v1/v2), metas independentes por nível
 e patrimônio manual são descartados e prevalecem as metas dos ativos.
+A v2.3 não mudou o formato salvo: o total só para visualizar nem entra
+no estado (um campo desses num arquivo importado é ignorado).
 
 ## Índice de alinhamento e aporte para alinhar sem vender
 
 - **Alinhamento** = `100 − ½ Σ |atual − ideal|` dos ativos (a metade
   evita contar o mesmo desvio duas vezes). 100 = exatamente nas metas.
 - **Aporte para alinhar sem vender**: diluir quem passou da meta exige
-  `P·atual/(P+A) ≤ ideal`, ou seja `A ≥ P·(atual/ideal − 1)`; vale o
-  maior entre os sobrealocados. Ativo com ideal 0 e posição torna o
-  alinhamento sem vendas impossível (só sai vendendo).
+  `P·atual/(P+A) ≤ ideal`, ou seja `A ≥ P·(atual/ideal − 1)`, com `P` =
+  base do momento; vale o maior entre os sobrealocados. Sem base, o
+  valor em R$ é desconhecido e a tela pede o total agora. Ativo com
+  ideal 0 e posição torna o alinhamento sem vendas impossível (só sai
+  vendendo), com ou sem base.
 
 ## Agregados
 
@@ -127,27 +149,44 @@ coerentes automaticamente. **Salvar metas atuais como plano** captura o
 
 ## Simulador
 
-Mês a mês: `saldo = (saldo + aporte mensal) × (1 + rentabilidade)`, com a
+Parte da base do momento (total só para visualizar ou soma conferida)
+ou de zero, dito na tela — não de um patrimônio guardado. Mês a mês:
+`saldo = (saldo + aporte mensal) × (1 + rentabilidade)`, com a
 rentabilidade hipotética igual para todos. A alocação projetada dirige
 cada aporte mensal pelo rateio sem vendas, sem rentabilidade diferenciada
-entre ativos — é uma projeção de direção, não uma promessa de retorno.
+entre ativos — é uma projeção de direção, não uma promessa de retorno nem
+acompanhamento patrimonial.
 
-## Registrar aporte feito e cartão "aporte que resolve" (v2.2)
+## Registrar aporte feito e cartão "aporte que resolve" (v2.2, base do momento na v2.3)
 
-Registrar aplica a distribuição já calculada (sem vendas ou com vendas)
-direto nos valores em R$ dos ativos: `novo valor = valor atual + delta`,
-com cada delta arredondado para centavos e a diferença de arredondamento
-ajustada no maior item, para a soma registrada fechar exatamente com a
-soma calculada. O aporte é zerado ao registrar (já foi executado) e o
-desfazer restaura carteira e aporte anteriores — guardados só em memória,
-sem histórico/snapshot. Sem nenhum valor em R$ (carteira só em %), o
-registro é recusado: somar só nos compradores inventaria um patrimônio
-errado.
+Registrar é um **atalho do momento**: aplica a distribuição já calculada
+(sem vendas ou com vendas) direto nos valores salvos dos ativos:
+`novo valor = valor salvo + delta`, com cada delta arredondado para
+centavos e a diferença de arredondamento ajustada no maior item, para a
+soma registrada fechar exatamente com a soma calculada. O aporte é
+zerado ao registrar (já foi executado) e o desfazer restaura carteira e
+aporte anteriores — guardados só em memória, sem histórico/snapshot. A
+soma resultante **não vira patrimônio oficial** nem acompanhamento: no
+mês seguinte, confira a posição de novo antes de calcular.
+
+Regras com a base do momento:
+
+- **Sem vendas** registra mesmo sem base (o delta é só o rateio do
+  aporte, independente do total).
+- **Com vendas** exige base do momento; e se o total só para visualizar
+  difere da soma salva, o registro é recusado — somaria deltas de outra
+  escala nos valores salvos. Atualize a posição ou limpe o campo.
+- Sem nenhum valor em R$ (carteira só em %), o registro é recusado:
+  somar só nos compradores inventaria valores, e o total só para
+  visualizar não vira valor de ativo.
 
 O cartão do Painel usa o aporte para alinhar sem vender (acima), mas só
 aparece quando algum ativo passou da tolerância para cima (sobrealocado
 ou fora do plano); o valor é arredondado para cima em centavos e o botão
-preenche o aporte e abre a tela de Aporte com a distribuição pronta.
+preenche o aporte e abre a tela de Aporte com a distribuição pronta. Sem
+base do momento, o cartão pede o total agora em vez de inventar um valor
+sobre a soma velha (fora do plano continua "só vendendo", pois não
+depende de total).
 
 ## Colar posição da corretora (v2.2)
 

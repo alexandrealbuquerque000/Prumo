@@ -8,10 +8,17 @@ export function AggregateTable({
   rows,
   showTrades = true,
   toleranceLabel,
+  withSellKnown = true,
 }: {
   rows: Aggregate[];
   showTrades?: boolean;
   toleranceLabel?: string;
+  /**
+   * Sem base do momento (total agora / soma conferida), a distribuição
+   * com vendas em R$ é desconhecida: a coluna mostra "—" em vez de um
+   * número calculado sobre total velho ou zero (v2.3).
+   */
+  withSellKnown?: boolean;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -74,7 +81,9 @@ export function AggregateTable({
                           : ''
                     }`}
                   >
-                    {Math.abs(row.tradeWithSell) > 0.005 ? fmtBRLSigned(row.tradeWithSell) : '—'}
+                    {withSellKnown && Math.abs(row.tradeWithSell) > 0.005
+                      ? fmtBRLSigned(row.tradeWithSell)
+                      : '—'}
                   </td>
                 </>
               )}

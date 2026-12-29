@@ -4,6 +4,58 @@ Todas as mudanças relevantes do Prumo, no formato
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [2.3.0] — 2026-12-29
+
+### Alterado
+
+- **Sem patrimônio oficial guardado**: o valor total da carteira não é
+  dado fixo nem é calculado/guardado somando aportes — o mercado varia e
+  qualquer base salva envelhece. O foco passa a ser o **rebalanceamento
+  do momento**: % atuais × metas + o aporte de agora → distribuição. O
+  Painel não apresenta mais "patrimônio atual" nem "com o aporte" como
+  número oficial; a soma dos valores salvos aparece só como
+  **referência a conferir**.
+- **Ao reabrir, nada de confiar em total velho**: aviso leve (sem travar
+  o uso) para conferir/atualizar a posição (% atuais) antes de calcular.
+  A distribuição **sem vendas** já funciona só com % × metas + aporte; o
+  que depende do total em R$ (modo com vendas, % após o aporte, aporte
+  que alinha, cartão "aporte que resolve") espera uma base do momento em
+  vez de calcular sobre a soma salva antiga — as colunas em R$ mostram
+  "—" e a tela pede o total agora.
+- **Registrar aporte** continua como atalho para aplicar a distribuição
+  do momento aos valores salvos (prévia + confirmação + desfazer), sem
+  prometer acompanhamento patrimonial: a soma resultante é referência, e
+  no mês seguinte a posição pede conferência de novo. Sem vendas
+  registra mesmo sem total (o delta é só o rateio do aporte); com
+  vendas exige base do momento e recusa total de visualização diferente
+  da soma salva (somaria valores de outra escala nos ativos).
+
+### Adicionado
+
+- **Valor total agora (opcional — só para visualizar)** no Painel, na
+  tela de Aporte e no Simulador: digitar o total atual só para enxergar
+  a distribuição em R$. É **efêmero** — vive só na memória da sessão,
+  não é salvo, não entra no export/backup, não vira patrimônio oficial,
+  não é somado com o aporte como verdade e não serve de base no mês
+  seguinte; ao reabrir, o campo volta vazio. Em carteira só em %, ele
+  destrava o modo com vendas e o % após o aporte sem inventar valores
+  de ativo (registrar continua pedindo os valores reais).
+- **"Conferi — usar soma salva nesta sessão"**: depois de conferir a
+  posição (ou colar a posição/editar valores/registrar aporte), a soma
+  salva vira a base das contas em R$ só naquela sessão.
+
+### Testes
+
+- Ampliados para 64: base do momento (reabrir sem confiar na soma
+  velha, conferir nesta sessão, total de visualização vencendo a soma,
+  inválidos ignorados), sem vendas independente do total, com vendas e
+  % após o aporte sobre o total digitado, total de visualização fora do
+  estado salvo/export (campo extra em arquivo é ignorado, carteira/
+  planos/tolerâncias/tema intactos — a v2.3 não muda o formato salvo),
+  registrar sem/com base e com total divergente, cartão "sem-base" e
+  leitura de número digitado com ponto de milhar ("112.500" = 112500,
+  como nos placeholders — antes virava 112,5).
+
 ## [2.2.0] — 2026-12-29
 
 ### Removido

@@ -1,8 +1,10 @@
-// Painel enxuto: patrimônio (sempre a soma dos valores dos ativos —
-// sem valor manual), aporte editável, alinhamento e visão atual × meta.
+// Painel enxuto (v2.3): sem patrimônio oficial guardado — o foco é o
+// momento (% atuais × metas + aporte). Aporte editável, valor total
+// agora só para visualizar (efêmero), alinhamento e visão atual × meta.
+// A soma dos valores salvos aparece só como referência a conferir.
 // As metas de classificação/moeda exibidas são derivadas das metas dos
 // ativos (fonte única), como em todo o app.
-import { AlertTriangle, DollarSign, PiggyBank, Scale, Sparkles, Target, Wallet } from 'lucide-react';
+import { AlertTriangle, DollarSign, Eye, PiggyBank, Scale, Sparkles, Target } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
 import { CurrentVsIdealBars, Donut } from './charts';
@@ -13,19 +15,20 @@ import { fmtBRL, fmtPct } from '../lib/format';
 import { exampleState, saveBackup } from '../lib/storage';
 import { useState } from 'react';
 import { ConfirmModal } from './ui';
+import { FreshnessNotice, ViewTotalField } from './ViewTotal';
 
-export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo }: SectionProps) {
+export function Dashboard(props: SectionProps) {
+  const { state, update, calc, base, aporte, notify, goTo } = props;
   const [confirmExample, setConfirmExample] = useState(false);
   const groups = byGroup(calc.rows, state.tolerances);
   const classes = byClassification(calc.rows, state.tolerances);
   const currencies = byCurrency(calc.rows, state.tolerances);
   const usd = currencies.find((c) => c.key === 'USD');
   const score = alignmentScore(calc.rows);
-  const resolveCard = resolveAporteCard(calc.rows, patrimony);
+  const resolveCard = resolveAporteCard(calc.rows, base.total);
   const biggest = [...calc.rows].sort((a, b) => b.currentPct - a.currentPct)[0];
   const alerts = calc.rows.filter((r) => r.status !== 'ok');
   const comValor = state.assets.filter((a) => a.valueBRL != null).length;
-  const semValor = state.assets.length - comValor;
   const sumWarn =
     state.assets.length > 0 &&
     (Math.abs(calc.sumCurrentPct - 100) > 0.05 || Math.abs(calc.sumIdealPct - 100) > 0.05);
@@ -39,32 +42,42 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
 
   return (
     <div className="space-y-4">
-      {/* Patrimônio derivado + aporte: sem campo manual de patrimônio */}
+      <FreshnessNotice {...props} />
+      {/* Aporte do momento + total só para visualizar (efêmero) */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Aporte" subtitle="Patrimônio é a soma dos valores dos ativos — automático, sem digitar." className="order-2 self-start lg:order-1">
-          <NumberField
-            label="Aporte (R$)"
-            value={state.aporte}
-            onCommit={(v) => update({ aporte: v })}
-            placeholder="Ex.: 2.000"
-            hint="Valor novo a distribuir no rebalanceamento."
-          />
+        <Card
+          title="Aporte do momento"
+          subtitle="O foco é este aporte: % atuais × metas + aporte → distribuição. Sem patrimônio oficial guardado."
+          className="order-2 self-start lg:order-1"
+        >
+          <div className="space-y-3">
+            <NumberField
+              label="Aporte (R$)"
+              value={state.aporte}
+              onCommit={(v) => update({ aporte: v })}
+              placeholder="Ex.: 2.000"
+              hint="Valor novo a distribuir no rebalanceamento de agora."
+            />
+            <ViewTotalField viewTotal={props.viewTotal} setViewTotal={props.setViewTotal} />
+          </div>
           <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {state.assets.length === 0
-              ? 'Cadastre ativos com valor em R$ e o patrimônio aparece sozinho, somando todos eles.'
-              : semValor === 0
-                ? `${comValor} ${comValor === 1 ? 'ativo somado' : 'ativos somados'} no patrimônio.`
-                : comValor === 0
-                  ? 'Nenhum ativo tem valor em R$ ainda: o patrimônio fica R$ 0 e os % atuais vêm do % digitado. Informe o valor de cada ativo para o patrimônio somar sozinho.'
-                  : `${semValor} de ${state.assets.length} ativos sem valor em R$ contam R$ 0 no patrimônio e 0% no % atual. Informe o valor deles em Ativos.`}
+              ? 'Cadastre ativos com % atual (ou valor em R$) e metas: a distribuição do aporte sai dos percentuais.'
+              : base.source === 'visualizacao'
+                ? 'Usando o total digitado só para visualizar nesta sessão — ele não é salvo nem vira base do mês que vem.'
+                : base.source === 'soma-conferida'
+                  ? `Posição conferida nesta sessão: a soma dos valores salvos (${fmtBRL(base.savedSum)}) é a base das contas em R$ de agora. Ao reabrir, confira de novo.`
+                  : comValor === 0
+                    ? 'Carteira só em %: a distribuição sem vendas já funciona. Informe o total agora (só para visualizar) se quiser ver os valores em R$.'
+                    : `${comValor} de ${state.assets.length} ativos têm valor salvo (soma de referência: ${fmtBRL(base.savedSum)}). Ela pode estar desatualizada — confira a posição ou informe o total agora.`}
           </p>
-          {semValor > 0 && state.assets.length > 0 && (
+          {state.assets.length > 0 && (
             <button
               type="button"
               onClick={() => goTo('ativos')}
               className="mt-2 text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
             >
-              Informar valores nos ativos →
+              Conferir/atualizar posição nos ativos →
             </button>
           )}
         </Card>
@@ -73,12 +86,22 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-emerald-200">
-                <Wallet size={16} aria-hidden /> Patrimônio atual
+                <PiggyBank size={16} aria-hidden /> Aporte do momento
               </div>
-              <div className="tnum mt-1 text-3xl font-extrabold tracking-tight">{fmtBRL(patrimony)}</div>
-              <div className="mt-2 flex items-center gap-2 text-sm text-emerald-200">
-                <PiggyBank size={16} aria-hidden />
-                Com o aporte: <strong className="tnum text-white">{fmtBRL(patrimony + aporte)}</strong>
+              <div className="tnum mt-1 text-3xl font-extrabold tracking-tight">
+                {aporte > 0 ? fmtBRL(aporte) : '—'}
+              </div>
+              <div className="mt-2 flex items-start gap-2 text-sm leading-relaxed text-emerald-200">
+                <Eye size={16} className="mt-0.5 shrink-0" aria-hidden />
+                <span>
+                  {base.source === 'visualizacao'
+                    ? <>Total agora, só para visualizar: <strong className="tnum text-white">{fmtBRL(base.total ?? 0)}</strong> (não é salvo)</>
+                    : base.source === 'soma-conferida'
+                      ? <>Soma dos valores conferida nesta sessão: <strong className="tnum text-white">{fmtBRL(base.savedSum)}</strong></>
+                      : base.savedSum > 0
+                        ? <>Soma salva de referência: <strong className="tnum text-white">{fmtBRL(base.savedSum)}</strong> — confira a posição, ela envelhece</>
+                        : 'Sem total guardado: confira os % atuais e, se quiser, informe o total agora só para visualizar.'}
+                </span>
               </div>
             </div>
             {/* Índice de alinhamento: 100 = exatamente nas metas dos ativos */}
@@ -144,12 +167,16 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
             <h2 className="font-bold text-amber-900 dark:text-amber-100">
               {resolveCard.kind === 'aporte'
                 ? `Aporte que resolve: ${fmtBRL(resolveCard.amount)}`
-                : 'Aporte sozinho não resolve'}
+                : resolveCard.kind === 'sem-base'
+                  ? 'Algo passou da tolerância'
+                  : 'Aporte sozinho não resolve'}
             </h2>
             <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-200">
               {resolveCard.kind === 'aporte'
-                ? `${resolveCard.offenders.join(', ')} passou da tolerância. Um aporte de ${fmtBRL(resolveCard.amount)}, distribuído sem vendas, dilui quem passou de volta à meta — sem vender nada.`
-                : `${resolveCard.offenders.join(', ')} está fora do plano (meta 0) com posição: nenhum aporte dilui até zero. Só sai vendendo — veja o modo com vendas.`}
+                ? `${resolveCard.offenders.join(', ')} passou da tolerância. Um aporte de ${fmtBRL(resolveCard.amount)}, distribuído sem vendas sobre a base do momento, dilui quem passou de volta à meta — sem vender nada.`
+                : resolveCard.kind === 'sem-base'
+                  ? `${resolveCard.offenders.join(', ')} passou da tolerância. Para calcular em R$ quanto aporte resolve, informe o valor total agora (só para visualizar) ou confira a posição salva — o Prumo não calcula sobre total velho.`
+                  : `${resolveCard.offenders.join(', ')} está fora do plano (meta 0) com posição: nenhum aporte dilui até zero. Só sai vendendo — veja o modo com vendas.`}
             </p>
           </div>
           <button
@@ -160,7 +187,11 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
             }}
             className="shrink-0 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-amber-700"
           >
-            {resolveCard.kind === 'aporte' ? 'Usar esse aporte →' : 'Ver na tela de Aporte →'}
+            {resolveCard.kind === 'aporte'
+              ? 'Usar esse aporte →'
+              : resolveCard.kind === 'sem-base'
+                ? 'Informar total agora →'
+                : 'Ver na tela de Aporte →'}
           </button>
         </div>
       )}
@@ -207,8 +238,8 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
             <Card title="Carteira atual por grupo" subtitle="% atual de cada grupo">
               <Donut
                 slices={groups.map((g) => ({ label: g.key, value: g.currentPct }))}
-                centerLabel="Patrimônio"
-                centerValue={fmtBRL(patrimony)}
+                centerLabel="% atual"
+                centerValue={fmtPct(calc.sumCurrentPct, 1)}
               />
             </Card>
             <Card title="Atual × ideal por grupo" subtitle="Onde você está e onde o plano manda estar">
@@ -222,7 +253,7 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
             title="Classificação"
             subtitle={`Tolerância ${state.tolerances.classification.toLocaleString('pt-BR')}× — alerta sobre e subalocação`}
           >
-            <AggregateTable rows={classes} />
+            <AggregateTable rows={classes} withSellKnown={base.total != null} />
           </Card>
 
           <Card

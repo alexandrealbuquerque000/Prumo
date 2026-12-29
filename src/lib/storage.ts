@@ -2,7 +2,9 @@
 //
 // As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
 // chave apagaria a carteira de quem já usava o app. O conteúdo migrou de
-// até a v4 (Prumo v2.2, sem histórico) dentro da mesma chave (validation.ts).
+// até a v4 (Prumo v2.2+, sem histórico) dentro da mesma chave
+// (validation.ts). O total só para visualizar (v2.3) NÃO é gravado aqui:
+// ele vive só na memória da sessão (lib/moment.ts).
 //  - rebalanceia.state.v1   → estado atual (conteúdo v4)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
