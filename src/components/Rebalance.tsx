@@ -1,12 +1,13 @@
-// Rebalanceamento: distribuição do aporte sem vendas × com vendas,
-// por ativo e agregada por grupo, classificação, setor e moeda.
+// Aporte: distribuição sem vendas × com vendas, por ativo e agregada por
+// grupo, classificação, setor e moeda. O modo padrão é sem vendas —
+// rebalancear com dinheiro novo, sem vender à toa.
 import { useMemo, useState } from 'react';
 import { ClipboardCopy, Info } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, StatusBadge } from './ui';
 import { AggregateTable } from './AggregateTable';
 import { CurrentVsIdealBars, Donut } from './charts';
-import { byClassification, byCurrency, byGroup, bySector } from '../lib/domain';
+import { aporteToAlignNoSell, byClassification, byCurrency, byGroup, bySector, postAportePct } from '../lib/domain';
 import { fmtBRL, fmtBRLSigned, fmtCheck, fmtPct, fmtPp } from '../lib/format';
 
 type Mode = 'sem-vendas' | 'com-vendas';
@@ -26,7 +27,7 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
       case 'setor':
         return { rows: bySector(calc.rows, state.tolerances), tol: state.tolerances.sector, label: 'setor' };
       case 'moeda':
-        return { rows: byCurrency(calc.rows), tol: null, label: 'moeda' };
+        return { rows: byCurrency(calc.rows, state.tolerances), tol: state.tolerances.currency, label: 'moeda' };
     }
   }, [view, calc.rows, state.tolerances]);
 
@@ -44,7 +45,7 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
       return `${verb} ${fmtBRL(Math.abs(v))} — ${r.asset.name}${r.asset.ticker ? ` (${r.asset.ticker})` : ''}`;
     });
     const text = [
-      `Rebalanceia — ${mode === 'sem-vendas' ? 'aporte sem vendas' : 'rebalanceamento com vendas'}`,
+      `Prumo — ${mode === 'sem-vendas' ? 'aporte sem vendas' : 'rebalanceamento com vendas'}`,
       `Patrimônio ${fmtBRL(patrimony)} · aporte ${fmtBRL(aporte)}`,
       ...lines,
     ].join('\n');
@@ -58,8 +59,8 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
 
   if (state.assets.length === 0) {
     return (
-      <Card title="Rebalanceamento">
-        <EmptyState>Cadastre ativos (ou carregue o exemplo no Painel) para calcular o rebalanceamento.</EmptyState>
+      <Card title="Aporte">
+        <EmptyState>Cadastre ativos (ou carregue o exemplo no Painel) para calcular a distribuição do aporte.</EmptyState>
       </Card>
     );
   }
@@ -132,6 +133,20 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
           </p>
         )}
 
+        {(() => {
+          const needed = aporteToAlignNoSell(calc.rows, patrimony);
+          return (
+            <p className="mt-3 flex gap-2 text-sm text-slate-500 dark:text-slate-400">
+              <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
+              {needed == null
+                ? 'Alinhar 100% sem vender é impossível enquanto houver ativo fora do plano (meta 0) com posição — ele só sai vendendo.'
+                : needed <= 0.005
+                  ? 'A carteira já está nas metas: nenhum aporte é necessário para alinhar.'
+                  : `Para alinhar sem vender nada seriam ≈ ${fmtBRL(needed)} de aporte (diluindo quem passou da meta). Com menos, o rateio aproxima todo mundo proporcionalmente.`}
+            </p>
+          );
+        })()}
+
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm font-medium">
           <input
             type="checkbox"
@@ -143,7 +158,7 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
         </label>
 
         <div className="mt-3 overflow-x-auto">
-          <table className="tnum w-full min-w-[760px] text-sm">
+          <table className="tnum w-full min-w-[520px] text-sm md:min-w-[760px]">
             <thead>
               <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <th className="py-2 pr-3 font-semibold">Ativo</th>
@@ -152,6 +167,7 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
                 <th className="py-2 pr-3 text-right font-semibold">Diferença</th>
                 <th className="py-2 pr-3 text-right font-semibold">Checagem</th>
                 <th className="py-2 pr-3 font-semibold">Situação</th>
+                <th className="py-2 pr-3 text-right font-semibold">% após aporte</th>
                 <th className="py-2 text-right font-semibold">
                   {mode === 'sem-vendas' ? 'Comprar' : 'Comprar / vender'}
                 </th>
@@ -176,6 +192,13 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
                     </td>
                     <td className="py-2 pr-3 text-right">{fmtCheck(r.check)}</td>
                     <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                    <td className="py-2 pr-3 text-right text-slate-500 dark:text-slate-400">
+                      {fmtPct(
+                        mode === 'sem-vendas'
+                          ? postAportePct(r, patrimony, aporte)
+                          : r.idealPct,
+                      )}
+                    </td>
                     <td className={`py-2 text-right font-bold ${v < -0.005 ? 'text-rose-600 dark:text-rose-400' : v > 0.005 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
                       {Math.abs(v) > 0.005 ? fmtBRLSigned(v) : '—'}
                     </td>
@@ -233,7 +256,7 @@ export function Rebalance({ state, calc, patrimony, aporte, notify }: SectionPro
           toleranceLabel={
             aggregates.tol != null
               ? `Tolerância de ${aggregates.label}: ${aggregates.tol.toLocaleString('pt-BR')}× — sobrealocado acima dela, subalocado abaixo de ${(1 / aggregates.tol).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}×. Editável em Ajustes.`
-              : 'Moedas não tinham regra de tolerância na planilha; a checagem é só informativa.'
+              : 'Tolerância de moeda editável em Ajustes (a planilha não tinha regra para moeda).'
           }
         />
       </Card>

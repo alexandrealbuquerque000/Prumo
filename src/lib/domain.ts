@@ -1,4 +1,4 @@
-// Núcleo de cálculo do Rebalanceia — funções puras, testáveis, sem React.
+// Núcleo de cálculo do Prumo — funções puras, testáveis, sem React.
 //
 // Reproduz fielmente as fórmulas da planilha original e corrige as
 // fragilidades dela:
@@ -224,9 +224,50 @@ export const byClassification = (rows: AssetCalc[], t: Tolerances) =>
   ]);
 export const bySector = (rows: AssetCalc[], t: Tolerances) =>
   aggregateBy(rows, (r) => r.asset.sector, t.sector);
-// Moedas não tinham regra de tolerância na planilha: status neutro.
-export const byCurrency = (rows: AssetCalc[]) =>
-  aggregateBy(rows, (r) => r.asset.currency, null, ['BRL', 'USD']);
+// Moeda/dolarização: sem regra na planilha; na v2 ganhou tolerância
+// própria (editável, padrão 1,2) para o semáforo da tela de Metas.
+export const byCurrency = (rows: AssetCalc[], t?: Tolerances) =>
+  aggregateBy(rows, (r) => r.asset.currency, t ? t.currency : null, ['BRL', 'USD']);
+
+/**
+ * Índice de alinhamento 0–100: 100 = carteira exatamente nas metas dos
+ * ativos. É 100 menos metade da soma dos desvios absolutos (a metade
+ * evita contar o mesmo desvio duas vezes: o que sobra num ativo falta
+ * em outro).
+ */
+export function alignmentScore(rows: AssetCalc[]): number {
+  if (rows.length === 0) return 100;
+  const deviation = rows.reduce((s, r) => s + Math.abs(r.currentPct - r.idealPct), 0);
+  return Math.max(0, Math.min(100, 100 - deviation / 2));
+}
+
+/**
+ * Aporte estimado para alinhar SEM vender nada: diluir quem está acima da
+ * meta só com dinheiro novo exige (P+A) tal que P·atual/(P+A) ≤ ideal,
+ * ou seja A ≥ P·(atual/ideal − 1) para o ativo mais sobrealocado em razão.
+ * Retorna null quando é impossível sem vender (ativo fora do plano com
+ * posição: ideal 0 nunca é atingido só diluindo).
+ */
+export function aporteToAlignNoSell(rows: AssetCalc[], patrimony: number): number | null {
+  let needed = 0;
+  for (const r of rows) {
+    if (r.idealPct <= EPS) {
+      if (r.currentPct > EPS) return null;
+      continue;
+    }
+    if (r.currentPct > r.idealPct) {
+      needed = Math.max(needed, patrimony * (r.currentPct / r.idealPct - 1));
+    }
+  }
+  return needed;
+}
+
+/** % do ativo depois do aporte distribuído sem vendas (projeção imediata). */
+export function postAportePct(row: AssetCalc, patrimony: number, aporte: number): number {
+  const total = patrimony + aporte;
+  if (total <= EPS) return row.currentPct;
+  return ((row.currentValue + row.buyNoSell) / total) * 100;
+}
 
 /** Totais RF/RV de um plano (soma dos grupos de cada classificação). */
 export function planClassificationTotals(plan: Plan): Record<Classification, number> {

@@ -24,7 +24,7 @@ export function Settings({ state, update, notify }: SectionProps) {
     const a = document.createElement('a');
     const date = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `rebalanceia-backup-${date}.json`;
+    a.download = `prumo-backup-${date}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify('Backup exportado em JSON.');
@@ -74,20 +74,21 @@ export function Settings({ state, update, notify }: SectionProps) {
         title="Tolerâncias de alerta"
         subtitle="Checagem = % atual ÷ % ideal. Acima da tolerância: sobrealocado. Abaixo de 1 ÷ tolerância: subalocado. Ideal 0 com posição: fora do plano."
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {toleranceField('classification', 'Classificação (RF/RV)', 'Padrão da planilha: 1,1')}
           {toleranceField('group', 'Grupo', 'Padrão da planilha: 1,2')}
           {toleranceField('sector', 'Setor', 'Padrão da planilha: 1,3')}
           {toleranceField('asset', 'Ativo', 'Padrão da planilha: 1,5')}
+          {toleranceField('currency', 'Moeda (BRL/USD)', 'Novo na v2: 1,2')}
         </div>
         <button
           type="button"
           onClick={() =>
-            update({ tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5 } })
+            update({ tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 } })
           }
           className="mt-3 text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
         >
-          Restaurar padrões da planilha (1,1 · 1,2 · 1,3 · 1,5)
+          Restaurar padrões (1,1 · 1,2 · 1,3 · 1,5 · moeda 1,2)
         </button>
       </Card>
 

@@ -14,7 +14,7 @@ import {
 } from './domain';
 import { Asset, Plan, Tolerances } from '../types';
 
-const TOL: Tolerances = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5 };
+const TOL: Tolerances = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 };
 
 let seq = 0;
 function asset(partial: Partial<Asset>): Asset {

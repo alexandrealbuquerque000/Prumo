@@ -2,6 +2,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Sem fontes externas: pilha de fontes do sistema (offline de verdade). */
+/* Identidade do Prumo: verde-petróleo profundo, latão do fio de prumo e
+   fundo quente claro. Sem fontes externas (offline de verdade): a fonte
+   display é a serifada do sistema. */
+.font-display {
+  font-family: Georgia, "Times New Roman", "Nimbus Roman", serif;
+}
+
+/* Só background-image (nunca o atalho background, que apagaria a cor de
+   fundo claro/escuro das classes do Tailwind). */
+body {
+  background-image:
+    radial-gradient(1100px 480px at 85% -10%, rgba(5, 150, 105, 0.14), transparent 60%),
+    radial-gradient(800px 420px at -10% 0%, rgba(245, 158, 11, 0.1), transparent 55%);
+}
+html.dark body {
+  background-image:
+    radial-gradient(1100px 480px at 85% -10%, rgba(5, 150, 105, 0.12), transparent 60%),
+    radial-gradient(800px 420px at -10% 0%, rgba(245, 158, 11, 0.06), transparent 55%);
+}
+
 html,
 body {
   width: 100%;
@@ -70,4 +90,34 @@ button span {
 /* Números tabulares nas tabelas para alinhar as colunas */
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* Slider de meta (tela de Metas): trilho fino, polegar latão. */
+input[type="range"].prumo-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.35);
+  outline: none;
+}
+input[type="range"].prumo-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #b45309;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+input[type="range"].prumo-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #b45309;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
 }

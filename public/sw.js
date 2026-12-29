@@ -1,7 +1,7 @@
-// Service worker do Rebalanceia: cache-first para os arquivos do próprio
+// Service worker do Prumo: cache-first para os arquivos do próprio
 // site, para abrir e funcionar 100% offline depois da primeira visita.
 // Nenhum dado do usuário passa por aqui (tudo fica no localStorage).
-const CACHE = 'rebalanceia-v1';
+const CACHE = 'prumo-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

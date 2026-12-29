@@ -1,6 +1,6 @@
 # Como contribuir
 
-Obrigado pelo interesse! O Rebalanceia é um projeto pessoal, mas correções e
+Obrigado pelo interesse! O Prumo é um projeto pessoal, mas correções e
 melhorias são bem-vindas.
 
 ## Rodando localmente
@@ -18,7 +18,7 @@ npm run build   # build de produção
 - **100% local e offline**: nada de chamadas de rede, analytics, fontes
   externas ou segredos no código. Os dados do usuário vivem só no
   `localStorage`.
-- **Cálculo é sagrado**: qualquer mudança em `src/lib/domain.ts` ou
+- **Cálculo é sagrado**: qualquer mudança em `src/lib/domain.ts`, `src/lib/goals.ts` ou
   `src/lib/validation.ts` precisa de teste cobrindo o caso. Arquivo de
   importação inválido nunca pode substituir os dados atuais.
 - **Sem valores padrão forçados** nos formulários: campo vazio significa

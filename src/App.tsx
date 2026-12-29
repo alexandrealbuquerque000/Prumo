@@ -1,4 +1,5 @@
-// Rebalanceia — rebalanceamento de investimentos 100% local.
+// Prumo — sua carteira no prumo: metas por nível e aporte sem vender à toa.
+// 100% local.
 //
 // Sem login, sem servidor, sem chamadas de rede: o estado inteiro vive no
 // localStorage do navegador e o site funciona offline (PWA).
@@ -7,11 +8,10 @@ import {
   Camera,
   LayoutDashboard,
   ListOrdered,
-  Scale,
+  PiggyBank,
   Settings as SettingsIcon,
   Target,
   TrendingUp,
-  Wallet,
 } from 'lucide-react';
 import { AppState } from './types';
 import { calcPortfolio, patrimonyOf } from './lib/domain';
@@ -20,26 +20,42 @@ import { SectionProps, TabId } from './components/props';
 import { Dashboard } from './components/Dashboard';
 import { Assets } from './components/Assets';
 import { Rebalance } from './components/Rebalance';
-import { Plans } from './components/Plans';
+import { Goals } from './components/Goals';
 import { Simulator } from './components/Simulator';
 import { History } from './components/History';
 import { Settings } from './components/Settings';
 
+// Estrutura pensada para o propósito: ver (Painel) → decidir metas
+// (Metas, com os planos dentro) → aportar (Aporte) → cadastrar (Ativos)
+// → projetar/acompanhar (Simulador, Histórico) → Ajustes.
 const TABS: { id: TabId; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'painel', label: 'Painel', Icon: LayoutDashboard },
+  { id: 'metas', label: 'Metas', Icon: Target },
+  { id: 'rebalancear', label: 'Aporte', Icon: PiggyBank },
   { id: 'ativos', label: 'Ativos', Icon: ListOrdered },
-  { id: 'rebalancear', label: 'Rebalancear', Icon: Scale },
-  { id: 'planos', label: 'Planos', Icon: Target },
   { id: 'simulador', label: 'Simulador', Icon: TrendingUp },
   { id: 'historico', label: 'Histórico', Icon: Camera },
   { id: 'ajustes', label: 'Ajustes', Icon: SettingsIcon },
 ];
 
+/** Logo: fio de prumo sobre o alvo — alinhar a carteira às metas. */
+function PrumoLogo() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 48 48" aria-hidden className="shrink-0">
+      <line x1="24" y1="4" x2="24" y2="26" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
+      <circle cx="24" cy="6" r="3" fill="#fbbf24" />
+      <path d="M24 24 L31 36 Q24 44 17 36 Z" fill="#fbbf24" />
+      <circle cx="24" cy="34" r="2.4" fill="#0b2e2a" />
+    </svg>
+  );
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [tab, setTabState] = useState<TabId>(() => {
-    const hash = window.location.hash.replace('#', '') as TabId;
-    return TABS.some((t) => t.id === hash) ? hash : 'painel';
+    const hash = window.location.hash.replace('#', '');
+    if (hash === 'planos') return 'metas';
+    return TABS.some((t) => t.id === hash) ? (hash as TabId) : 'painel';
   });
   const setTab = useCallback((next: TabId) => {
     setTabState(next);
@@ -94,17 +110,22 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-screen w-full max-w-6xl px-3 pb-24 sm:px-4">
-      <header className="sticky top-0 z-40 -mx-3 border-b border-slate-200/70 bg-slate-100/90 px-3 backdrop-blur dark:border-slate-800/70 dark:bg-slate-950/90 sm:-mx-4 sm:px-4">
+      <header className="sticky top-0 z-40 -mx-3 border-b border-emerald-950/10 bg-[#f4f6f1]/90 px-3 backdrop-blur dark:border-slate-800/70 dark:bg-slate-950/90 sm:-mx-4 sm:px-4">
         <div className="flex items-center gap-3 py-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
-            <Wallet size={20} aria-hidden />
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 shadow-md ring-1 ring-emerald-950/20">
+            <PrumoLogo />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-extrabold leading-tight sm:text-xl">Rebalanceia</h1>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-              Rebalanceamento local e privado — seus dados ficam só neste navegador
+            <h1 className="font-display truncate text-2xl font-bold leading-none tracking-tight">
+              Prumo
+            </h1>
+            <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
+              Sua carteira no prumo — metas claras, aporte certo, sem vender à toa
             </p>
           </div>
+          <span className="ml-auto hidden shrink-0 rounded-full border border-emerald-800/20 bg-emerald-800/5 px-3 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-200 sm:inline">
+            100% local e offline
+          </span>
         </div>
         <nav className="flex gap-1 overflow-x-auto pb-2" aria-label="Seções">
           {TABS.map(({ id, label, Icon }) => (
@@ -115,7 +136,7 @@ export default function App() {
               aria-current={tab === id ? 'page' : undefined}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition ${
                 tab === id
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-emerald-800 text-white shadow-sm dark:bg-emerald-600'
                   : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-900'
               }`}
             >
@@ -128,17 +149,17 @@ export default function App() {
 
       <main className="animate-fade-in pt-4" key={tab}>
         {tab === 'painel' && <Dashboard {...sectionProps} />}
-        {tab === 'ativos' && <Assets {...sectionProps} />}
+        {tab === 'metas' && <Goals {...sectionProps} />}
         {tab === 'rebalancear' && <Rebalance {...sectionProps} />}
-        {tab === 'planos' && <Plans {...sectionProps} />}
+        {tab === 'ativos' && <Assets {...sectionProps} />}
         {tab === 'simulador' && <Simulator {...sectionProps} />}
         {tab === 'historico' && <History {...sectionProps} />}
         {tab === 'ajustes' && <Settings {...sectionProps} />}
       </main>
 
       <footer className="mt-8 text-center text-xs text-slate-400 dark:text-slate-500">
-        Rebalanceia — ferramenta de organização, não é recomendação de investimento. Nenhum dado sai
-        do seu navegador.
+        Prumo — ferramenta de organização, não é recomendação de investimento. Nenhum dado sai do
+        seu navegador.
       </footer>
 
       {toast && (

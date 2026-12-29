@@ -1,4 +1,4 @@
-// Tipos centrais do Rebalanceia. Todos os dados vivem só no navegador
+// Tipos centrais do Prumo. Todos os dados vivem só no navegador
 // (localStorage): nenhum tipo aqui representa chamada de rede ou segredo.
 
 export const GROUPS = [
@@ -72,7 +72,26 @@ export interface Tolerances {
   group: number; // padrão 1.2
   sector: number; // padrão 1.3
   asset: number; // padrão 1.5
+  currency: number; // padrão 1.2 (novo na v2: a planilha não tinha regra p/ moeda)
 }
+
+/**
+ * Metas (% ideal) editáveis por nível, além da meta de cada ativo
+ * (Asset.idealPct). null = meta ainda não definida naquele item: a tela de
+ * Metas mostra a soma dos % ideais dos ativos como referência, sem forçar
+ * valor padrão. As metas de nível NÃO substituem as dos ativos — a
+ * distribuição do aporte continua ativo a ativo; divergência entre os
+ * níveis gera aviso e pode ser resolvida com "aplicar aos ativos" ou
+ * "sincronizar a partir dos ativos".
+ */
+export interface LevelGoals {
+  classification: Record<Classification, number | null>;
+  group: Record<Group, number | null>;
+  sector: Record<string, number | null>;
+  currency: Record<Currency, number | null>;
+}
+
+export type GoalLevel = 'ativo' | 'grupo' | 'classificacao' | 'setor' | 'moeda';
 
 export interface Plan {
   id: string;
@@ -104,7 +123,7 @@ export type Theme = 'claro' | 'escuro' | 'sistema';
 export type PatrimonyMode = 'soma' | 'manual';
 
 export interface AppState {
-  version: 1;
+  version: 2;
   assets: Asset[];
   plans: Plan[];
   activePlanId: string | null;
@@ -113,9 +132,10 @@ export interface AppState {
   manualPatrimony: number | null;
   aporte: number | null;
   tolerances: Tolerances;
+  goals: LevelGoals;
   theme: Theme;
   snapshots: Snapshot[];
 }
 
-export type ToleranceLevel = 'classification' | 'group' | 'sector' | 'asset';
+export type ToleranceLevel = 'classification' | 'group' | 'sector' | 'asset' | 'currency';
 export type Status = 'ok' | 'sobre' | 'sub' | 'fora-do-plano' | 'neutro';

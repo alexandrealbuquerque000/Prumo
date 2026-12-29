@@ -1,10 +1,10 @@
 // Painel: patrimônio, aporte, alertas e visão geral atual × ideal.
-import { AlertTriangle, PiggyBank, Scale, Sparkles, Wallet } from 'lucide-react';
+import { AlertTriangle, DollarSign, PiggyBank, Scale, Sparkles, Target, Wallet } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
 import { CurrentVsIdealBars, Donut } from './charts';
 import { AggregateTable } from './AggregateTable';
-import { byClassification, byGroup, sumValues } from '../lib/domain';
+import { alignmentScore, aporteToAlignNoSell, byClassification, byCurrency, byGroup, sumValues } from '../lib/domain';
 import { fmtBRL, fmtPct } from '../lib/format';
 import { exampleState, saveBackup } from '../lib/storage';
 import { useState } from 'react';
@@ -14,6 +14,11 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
   const [confirmExample, setConfirmExample] = useState(false);
   const groups = byGroup(calc.rows, state.tolerances);
   const classes = byClassification(calc.rows, state.tolerances);
+  const currencies = byCurrency(calc.rows, state.tolerances);
+  const usd = currencies.find((c) => c.key === 'USD');
+  const score = alignmentScore(calc.rows);
+  const alignAporte = aporteToAlignNoSell(calc.rows, patrimony);
+  const biggest = [...calc.rows].sort((a, b) => b.currentPct - a.currentPct)[0];
   const alerts = calc.rows.filter((r) => r.status !== 'ok');
   const somaValores = sumValues(state.assets);
   const sumWarn =
@@ -84,29 +89,79 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
           </div>
         </Card>
 
-        <div className="grid gap-4">
-          <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-5 text-white shadow-sm">
-            <div className="flex items-center gap-2 text-sm font-medium text-emerald-100">
-              <Wallet size={16} aria-hidden /> Patrimônio atual
+        <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-md">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-medium text-emerald-200">
+                <Wallet size={16} aria-hidden /> Patrimônio atual
+              </div>
+              <div className="tnum mt-1 text-3xl font-extrabold tracking-tight">{fmtBRL(patrimony)}</div>
+              <div className="mt-2 flex items-center gap-2 text-sm text-emerald-200">
+                <PiggyBank size={16} aria-hidden />
+                Com o aporte: <strong className="tnum text-white">{fmtBRL(patrimony + aporte)}</strong>
+              </div>
             </div>
-            <div className="tnum mt-1 text-3xl font-extrabold">{fmtBRL(patrimony)}</div>
-            <div className="mt-2 flex items-center gap-2 text-sm text-emerald-100">
-              <PiggyBank size={16} aria-hidden />
-              Com o aporte: <strong className="tnum text-white">{fmtBRL(patrimony + aporte)}</strong>
+            {/* Índice de alinhamento: 100 = exatamente nas metas dos ativos */}
+            <div className="shrink-0 text-center" title="100 = carteira exatamente nas metas dos ativos">
+              <svg width="76" height="76" viewBox="0 0 80 80" role="img" aria-label={`Índice de alinhamento ${score.toFixed(0)} de 100`}>
+                <circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="8" />
+                <circle
+                  cx="40" cy="40" r="33" fill="none"
+                  stroke={score >= 90 ? '#34d399' : score >= 70 ? '#fbbf24' : '#fb7185'}
+                  strokeWidth="8" strokeLinecap="round"
+                  strokeDasharray={`${(score / 100) * 2 * Math.PI * 33} ${2 * Math.PI * 33}`}
+                  transform="rotate(-90 40 40)"
+                  className="transition-all duration-700"
+                />
+                <text x="40" y="46" textAnchor="middle" className="fill-white text-[19px] font-extrabold">
+                  {score.toFixed(0)}
+                </text>
+              </svg>
+              <div className="text-[11px] font-medium text-emerald-200">alinhamento</div>
             </div>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-              <Scale size={16} aria-hidden /> Renda Fixa × Renda Variável
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-white/15 pt-4 text-sm">
+            <div>
+              <dt className="flex items-center gap-1 text-emerald-200"><Scale size={14} aria-hidden /> RF × RV</dt>
+              <dd className="tnum mt-0.5 font-bold">
+                {classes.map((c) => `${c.key === 'Renda Fixa' ? 'RF' : 'RV'} ${fmtPct(c.currentPct, 1)}`).join(' · ') || '—'}
+              </dd>
+              <dd className="tnum text-xs text-emerald-200/80">
+                meta {classes.map((c) => fmtPct(c.idealPct, 1)).join(' · ') || '—'}
+              </dd>
             </div>
-            <div className="tnum mt-1 text-xl font-bold">
-              {classes.map((c) => `${c.key === 'Renda Fixa' ? 'RF' : 'RV'} ${fmtPct(c.currentPct, 1)}`).join('  ·  ') || '—'}
+            <div>
+              <dt className="flex items-center gap-1 text-emerald-200"><DollarSign size={14} aria-hidden /> Dolarização</dt>
+              <dd className="tnum mt-0.5 font-bold">{usd ? fmtPct(usd.currentPct, 1) : '0,0%'} em USD</dd>
+              <dd className="tnum text-xs text-emerald-200/80">
+                meta {state.goals.currency.USD != null ? fmtPct(state.goals.currency.USD, 1) : usd ? fmtPct(usd.idealPct, 1) : '—'}
+              </dd>
             </div>
-            <div className="tnum text-sm text-slate-500 dark:text-slate-400">
-              Ideal:{' '}
-              {classes.map((c) => `${c.key === 'Renda Fixa' ? 'RF' : 'RV'} ${fmtPct(c.idealPct, 1)}`).join('  ·  ') || '—'}
+            <div>
+              <dt className="flex items-center gap-1 text-emerald-200"><Target size={14} aria-hidden /> Aporte p/ alinhar sem vender</dt>
+              <dd className="tnum mt-0.5 font-bold">
+                {state.assets.length === 0
+                  ? '—'
+                  : alignAporte == null
+                    ? 'Impossível sem vender'
+                    : alignAporte <= 0.005
+                      ? 'Já alinhada 🎉'
+                      : `≈ ${fmtBRL(alignAporte)}`}
+              </dd>
+              <dd className="text-xs text-emerald-200/80">
+                {alignAporte == null && state.assets.length > 0
+                  ? 'há ativo fora do plano com posição'
+                  : 'diluindo quem passou da meta'}
+              </dd>
             </div>
-          </div>
+            <div>
+              <dt className="text-emerald-200">Maior posição</dt>
+              <dd className="mt-0.5 truncate font-bold">{biggest ? biggest.asset.name : '—'}</dd>
+              <dd className="tnum text-xs text-emerald-200/80">
+                {biggest ? `${fmtPct(biggest.currentPct, 1)} da carteira · meta ${fmtPct(biggest.idealPct, 1)}` : ''}
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
 
@@ -206,7 +261,7 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
                 onClick={() => goTo('rebalancear')}
                 className="mt-3 text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
               >
-                Ver todos no rebalanceamento →
+                Ver todos na tela de Aporte →
               </button>
             )}
           </Card>

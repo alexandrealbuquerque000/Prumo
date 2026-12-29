@@ -1,5 +1,6 @@
-// Planos de alocação: padrão (RF70/RV30), USMLE (RF95/RV5) e personalizados.
-// Aplicar um plano desdobra o % por grupo nos % ideais dos ativos, com prévia.
+// Planos de alocação (seção da tela de Metas): padrão (RF70/RV30), USMLE
+// (RF95/RV5) e personalizados. Aplicar desdobra o % por grupo nos % ideais
+// dos ativos e nas metas de grupo/classificação, com prévia.
 import { useState } from 'react';
 import { Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { SectionProps } from './props';
@@ -40,10 +41,18 @@ export function Plans({ state, update, calc, notify }: SectionProps) {
 
   const applyPlan = (plan: Plan) => {
     const { newIdealById } = applyPlanToAssets(plan, state.assets);
+    const totals = planClassificationTotals(plan);
     update((prev) => ({
       ...prev,
       activePlanId: plan.id,
       assets: prev.assets.map((a) => ({ ...a, idealPct: newIdealById.get(a.id) ?? a.idealPct })),
+      // O plano é uma meta de grupo: as metas de grupo/classificação
+      // acompanham, para os níveis não divergirem à toa.
+      goals: {
+        ...prev.goals,
+        group: { ...plan.groups },
+        classification: { ...totals },
+      },
     }));
     setApplying(null);
     notify(`Plano "${plan.name}" aplicado aos % ideais dos ativos.`);
@@ -53,7 +62,7 @@ export function Plans({ state, update, calc, notify }: SectionProps) {
     <div className="space-y-4">
       <Card
         title="Planos de alocação"
-        subtitle="O plano define o % ideal por grupo. Aplicar desdobra nos ativos proporcionalmente ao ideal atual de cada um dentro do grupo."
+        subtitle="Atalhos de meta por grupo. Aplicar desdobra nos ativos (proporcional ao ideal atual dentro do grupo) e atualiza as metas de grupo e classificação."
         action={
           <button
             type="button"

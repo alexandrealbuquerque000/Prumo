@@ -12,10 +12,12 @@ import {
   Currency,
   GROUPS,
   Group,
+  LevelGoals,
   Plan,
   Snapshot,
   Tolerances,
 } from '../types';
+import { deriveGoalsFromAssets, emptyGoals } from './goals';
 
 const MAX_ASSETS = 2000;
 const MAX_PLANS = 100;
@@ -174,7 +176,66 @@ function validateSnapshot(raw: unknown, i: number, errors: string[]): Snapshot |
   };
 }
 
-/** Valida um objeto desconhecido como estado completo do Rebalanceia. */
+/**
+ * Valida as metas por nível (v2). Na v1 elas não existiam: são derivadas
+ * da soma dos % ideais dos ativos (migração automática, sem perder nada).
+ */
+function validateGoals(
+  raw: unknown,
+  assets: Asset[],
+  version: number,
+  errors: string[],
+): LevelGoals {
+  if (raw === undefined) {
+    return version === 1 ? deriveGoalsFromAssets(assets) : emptyGoals();
+  }
+  if (!isRecord(raw)) {
+    errors.push('Metas por nível inválidas.');
+    return emptyGoals();
+  }
+  const goals = emptyGoals();
+  const read = (
+    rec: unknown,
+    keys: string[] | null,
+    label: string,
+    target: Record<string, number | null>,
+  ) => {
+    if (rec === undefined) return;
+    if (!isRecord(rec)) {
+      errors.push(`Metas de ${label} inválidas.`);
+      return;
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (keys && !keys.includes(k)) {
+        errors.push(`Meta de ${label} desconhecida: "${k}".`);
+        continue;
+      }
+      if (k.length > 60) {
+        errors.push(`Meta de ${label} com nome longo demais.`);
+        continue;
+      }
+      if (v === null) {
+        target[k] = null;
+        continue;
+      }
+      const n = pct(v);
+      if (n === null) errors.push(`Meta de ${label} "${k}" fora do intervalo 0–100.`);
+      else target[k] = n;
+    }
+  };
+  read(raw.classification, ['Renda Fixa', 'Renda Variável'], 'classificação',
+    goals.classification as Record<string, number | null>);
+  read(raw.group, [...GROUPS], 'grupo', goals.group as Record<string, number | null>);
+  read(raw.sector, null, 'setor', goals.sector);
+  read(raw.currency, [...CURRENCIES], 'moeda', goals.currency as Record<string, number | null>);
+  return goals;
+}
+
+/**
+ * Valida um objeto desconhecido como estado completo do Prumo.
+ * Aceita a v2 (atual) e a v1 (nome antigo, sem metas por nível nem
+ * tolerância de moeda), migrando a v1 automaticamente.
+ */
 export function validateState(raw: unknown): ValidationResult {
   const errors: string[] = [];
   if (!isRecord(raw)) {
@@ -182,10 +243,13 @@ export function validateState(raw: unknown): ValidationResult {
   }
   // Aceita o envelope de exportação { app, exportedAt, state } ou o estado puro.
   const root: Record<string, unknown> =
-    raw.app === 'rebalanceia' && isRecord(raw.state) ? raw.state : raw;
+    (raw.app === 'prumo' || raw.app === 'rebalanceia') && isRecord(raw.state)
+      ? raw.state
+      : raw;
 
-  if (root.version !== 1) {
-    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1).`);
+  const version = root.version === 1 || root.version === 2 ? root.version : 0;
+  if (version === 0) {
+    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1 ou 2).`);
   }
   if (!Array.isArray(root.assets) || root.assets.length > MAX_ASSETS) {
     errors.push('Lista de ativos ausente ou grande demais.');
@@ -250,14 +314,21 @@ export function validateState(raw: unknown): ValidationResult {
 
   const tolerancesRaw = isRecord(root.tolerances) ? root.tolerances : {};
   const tolerances = {} as Tolerances;
-  (['classification', 'group', 'sector', 'asset'] as const).forEach((k) => {
+  (['classification', 'group', 'sector', 'asset', 'currency'] as const).forEach((k) => {
     const v = tolerancesRaw[k];
+    // Tolerância de moeda nasceu na v2: na v1, ausência vira o padrão 1,2.
+    if (v === undefined && k === 'currency' && version === 1) {
+      tolerances[k] = 1.2;
+      return;
+    }
     if (!isFiniteNumber(v) || v < 1 || v > 10) {
       errors.push(`Tolerância "${k}" inválida (deve ser um número entre 1 e 10).`);
     } else {
       tolerances[k] = v;
     }
   });
+
+  const goals = validateGoals(root.goals, assets, version, errors);
 
   const manualPatrimony = nullableMoney(root.manualPatrimony);
   if (manualPatrimony === undefined) errors.push('Patrimônio manual inválido ou negativo.');
@@ -286,7 +357,7 @@ export function validateState(raw: unknown): ValidationResult {
     ok: true,
     errors: [],
     state: {
-      version: 1,
+      version: 2,
       assets,
       plans,
       activePlanId,
@@ -295,6 +366,7 @@ export function validateState(raw: unknown): ValidationResult {
       manualPatrimony: manualPatrimony ?? null,
       aporte: aporte ?? null,
       tolerances,
+      goals,
       theme,
       snapshots,
     },

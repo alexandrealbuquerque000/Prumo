@@ -1,11 +1,14 @@
 // Persistência 100% local: localStorage do navegador, nenhuma rede.
 //
-// Chaves:
-//  - rebalanceia.state.v1   → estado atual
+// As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
+// chave apagaria a carteira de quem já usava o app. O conteúdo migrou de
+// v1 para v2 dentro da mesma chave (ver validation.ts).
+//  - rebalanceia.state.v1   → estado atual (conteúdo v2)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
 
 import { AppState, Asset, Group, Plan } from '../types';
+import { deriveGoalsFromAssets, emptyGoals } from './goals';
 import { validateState } from './validation';
 
 export const STATE_KEY = 'rebalanceia.state.v1';
@@ -53,7 +56,7 @@ export const USMLE_PLAN: Plan = {
 
 export function emptyState(): AppState {
   return {
-    version: 1,
+    version: 2,
     assets: [],
     plans: [structuredClone(DEFAULT_PLAN), structuredClone(USMLE_PLAN)],
     activePlanId: DEFAULT_PLAN.id,
@@ -61,7 +64,8 @@ export function emptyState(): AppState {
     patrimonyMode: 'soma',
     manualPatrimony: null,
     aporte: null,
-    tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5 },
+    tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 },
+    goals: emptyGoals(),
     theme: 'sistema',
     snapshots: [],
   };
@@ -122,7 +126,8 @@ export function exampleState(): AppState {
     currentPct: ideal,
     idealPct: ideal,
   }));
-  return { ...base, assets };
+  // Metas por nível derivadas dos % ideais do exemplo (coerentes desde o início).
+  return { ...base, assets, goals: deriveGoalsFromAssets(assets) };
 }
 
 function readKey(key: string): AppState | null {
@@ -173,7 +178,7 @@ export function hasBackup(): boolean {
 /** Envelope de exportação com metadados (a validação aceita com ou sem). */
 export function exportJSON(state: AppState): string {
   return JSON.stringify(
-    { app: 'rebalanceia', exportedAt: new Date().toISOString(), state },
+    { app: 'prumo', exportedAt: new Date().toISOString(), state },
     null,
     2,
   );

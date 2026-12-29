@@ -56,7 +56,7 @@ test('ids duplicados, versão errada e tolerância inválida são rejeitados', (
   assert.equal(validateState(dup).ok, false);
 
   const versao = clone();
-  versao.version = 2;
+  versao.version = 99;
   assert.equal(validateState(versao).ok, false);
 
   const tol = clone();
@@ -73,7 +73,7 @@ test('ids duplicados, versão errada e tolerância inválida são rejeitados', (
 });
 
 test('erros apontam onde está o problema', () => {
-  const r = validateState({ version: 1, assets: [{ id: 'x' }], plans: [] });
+  const r = validateState({ version: 2, assets: [{ id: 'x' }], plans: [] });
   assert.equal(r.ok, false);
   assert.ok(r.errors.length >= 2);
   assert.ok(r.errors.some((e) => e.includes('planos')));

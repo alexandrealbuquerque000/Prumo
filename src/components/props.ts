@@ -15,9 +15,9 @@ export interface SectionProps {
 
 export type TabId =
   | 'painel'
-  | 'ativos'
+  | 'metas'
   | 'rebalancear'
-  | 'planos'
+  | 'ativos'
   | 'simulador'
   | 'historico'
   | 'ajustes';

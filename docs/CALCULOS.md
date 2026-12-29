@@ -1,4 +1,4 @@
-# Cálculos do Rebalanceia
+# Cálculos do Prumo
 
 Notação: `P` = patrimônio atual (R$), `A` = aporte (R$). Percentuais são
 sempre sobre o patrimônio, como na planilha original — sem conversão cambial:
@@ -31,7 +31,8 @@ classificação 1,1 · grupo 1,2 · setor 1,3 · ativo 1,5.
 - Checagem **acima** da tolerância → sobrealocado (vermelho).
 - Checagem **abaixo de 1 ÷ tolerância** → subalocado (âmbar). A folga é
   simétrica em razão: com tolerância 1,5, o ok vai de ideal÷1,5 a ideal×1,5.
-- Moedas não tinham regra na planilha; a checagem delas é só informativa.
+- Moeda/dolarização não tinha regra na planilha; na v2 ganhou tolerância
+  própria editável (padrão 1,2), como os demais níveis.
 
 As tolerâncias são apenas alerta visual: não criam “banda morta” nas
 distribuições, igual à planilha.
@@ -60,6 +61,40 @@ comprar/vender = (P + A) × ideal − P × atual
 
 Negativo = vender. A soma de todos os ativos é o aporte (quando % atual e
 % ideal somam 100% cada). Sem aporte, compras e vendas se anulam.
+
+## Metas por nível (v2)
+
+Além da meta de cada ativo (`% ideal`, que dirige a distribuição do
+aporte), cada nível — grupo, classificação, setor e moeda — tem meta
+editável própria. Para cada item do nível:
+
+- **% atual** = soma dos % atuais dos ativos do recorte;
+- **desvio** = `meta − atual`; **checagem** = `atual ÷ meta`, com o
+  semáforo da tolerância do nível;
+- **aporte sem vendas** = soma das compras sem vendas dos ativos do
+  recorte; **com vendas contra a meta do nível** =
+  `(P + A)·meta − P·atual`.
+
+A meta do nível não substitui a dos ativos: se divergirem (meta do nível
+≠ soma dos % ideais do recorte, soma do nível ≠ 100%, classificação ≠
+soma dos grupos dela), a tela de Metas avisa. A resolução é explícita:
+*aplicar o nível aos ativos* reescala os % ideais do recorte
+proporcionalmente até somarem a meta; *sincronizar a partir dos ativos*
+faz a meta do nível virar a soma dos ativos; *normalizar* reescala as
+metas do nível para 100%. Meta vazia (não definida) usa a soma dos
+ativos como referência, sem valor padrão forçado.
+
+Na migração v1 → v2, as metas de nível nascem derivadas da soma dos
+% ideais dos ativos — coerentes com a carteira existente.
+
+## Índice de alinhamento e aporte para alinhar sem vender
+
+- **Alinhamento** = `100 − ½ Σ |atual − ideal|` dos ativos (a metade
+  evita contar o mesmo desvio duas vezes). 100 = exatamente nas metas.
+- **Aporte para alinhar sem vender**: diluir quem passou da meta exige
+  `P·atual/(P+A) ≤ ideal`, ou seja `A ≥ P·(atual/ideal − 1)`; vale o
+  maior entre os sobrealocados. Ativo com ideal 0 e posição torna o
+  alinhamento sem vendas impossível (só sai vendendo).
 
 ## Agregados
 

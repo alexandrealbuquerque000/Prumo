@@ -19,7 +19,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5 ${className}`}
+      className={`rounded-3xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,40,35,0.05),0_10px_30px_-18px_rgba(15,40,35,0.35)] dark:border-slate-800 dark:bg-slate-900 sm:p-5 ${className}`}
     >
       {(title || action) && (
         <header className="mb-4 flex flex-wrap items-start justify-between gap-2">
@@ -76,7 +76,7 @@ export function StatusBadge({ status }: { status: Status }) {
 }
 
 export const inputClasses =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-800';
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/25 dark:border-slate-700 dark:bg-slate-800';
 
 export const labelClasses = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';
 
@@ -244,5 +244,103 @@ export function EmptyState({ children }: { children: ReactNode }) {
     <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
       {children}
     </div>
+  );
+}
+
+/**
+ * Barra de desvio atual × meta: trilho com marcador da meta e preenchimento
+ * do atual. Verde perto da meta, âmbar/rose conforme o semáforo — leitura
+ * rápida de "quão longe do prumo" cada item está.
+ */
+export function DeviationBar({
+  current,
+  goal,
+  status,
+}: {
+  current: number;
+  goal: number;
+  status: Status;
+}) {
+  const scale = Math.max(current, goal, 1) * 1.15;
+  const fill =
+    status === 'ok'
+      ? 'bg-emerald-500'
+      : status === 'sub'
+        ? 'bg-amber-500'
+        : status === 'neutro'
+          ? 'bg-slate-400'
+          : 'bg-rose-500';
+  return (
+    <div
+      className="relative h-2 min-w-14 flex-1 sm:min-w-24 overflow-visible rounded-full bg-slate-200/80 dark:bg-slate-800"
+      role="img"
+      aria-label={`Atual ${current.toFixed(2)}%, meta ${goal.toFixed(2)}%`}
+    >
+      <div
+        className={`h-full rounded-full transition-all duration-500 ${fill}`}
+        style={{ width: `${Math.min((current / scale) * 100, 100)}%` }}
+      />
+      <span
+        className="absolute -top-0.5 h-3 w-0.5 rounded bg-slate-800 dark:bg-slate-100"
+        style={{ left: `calc(${Math.min((goal / scale) * 100, 100)}% - 1px)` }}
+        title="Meta"
+      />
+    </div>
+  );
+}
+
+/**
+ * % editável inline (meta na tabela): vazio = meta não definida (null),
+ * sem valor padrão forçado. Confirma no blur/Enter, aceita vírgula.
+ */
+export function InlinePct({
+  value,
+  onCommit,
+  label,
+  placeholder = '—',
+}: {
+  value: number | null;
+  onCommit: (v: number | null) => void;
+  label: string;
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState(inputValue(value));
+  const [error, setError] = useState(false);
+  useEffect(() => setDraft(inputValue(value)), [value]);
+  const commit = () => {
+    const parsed = parseNumberInput(draft);
+    if (parsed === null) {
+      setError(false);
+      onCommit(null);
+      return;
+    }
+    if (Number.isNaN(parsed) || parsed < 0 || parsed > 100) {
+      setError(true);
+      setDraft(inputValue(value));
+      return;
+    }
+    setError(false);
+    onCommit(parsed);
+  };
+  return (
+    <span className="relative inline-block">
+      <input
+        aria-label={label}
+        className={`tnum w-16 rounded-lg sm:w-20 border bg-white px-2 py-1 pr-6 text-right text-sm font-semibold outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/25 dark:bg-slate-800 ${
+          error ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700'
+        }`}
+        inputMode="decimal"
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+      />
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+        %
+      </span>
+    </span>
   );
 }
