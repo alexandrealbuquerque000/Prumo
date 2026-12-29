@@ -1,0 +1,353 @@
+// Ativos: cadastro, edição, exclusão, busca, filtros e ordenação.
+import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { SectionProps } from './props';
+import { Card, ConfirmModal, EmptyState, Modal, StatusBadge, inputClasses, labelClasses } from './ui';
+import { Asset, CURRENCIES, Currency, DEFAULT_SECTORS, GROUPS, Group } from '../types';
+import { classificationOf } from '../lib/domain';
+import { fmtBRL, fmtPct, inputValue, parseNumberInput } from '../lib/format';
+import { uid } from '../lib/storage';
+
+type SortKey = 'name' | 'currentPct' | 'idealPct' | 'diffPp' | 'value';
+
+export function Assets({ state, update, calc, notify }: SectionProps) {
+  const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState<string>('todos');
+  const [currencyFilter, setCurrencyFilter] = useState<string>('todas');
+  const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [sortKey, setSortKey] = useState<SortKey>('currentPct');
+  const [sortAsc, setSortAsc] = useState(false);
+  const [editing, setEditing] = useState<Asset | 'novo' | null>(null);
+  const [deleting, setDeleting] = useState<Asset | null>(null);
+
+  const sectors = useMemo(
+    () => [...DEFAULT_SECTORS, ...state.customSectors.filter((s) => !DEFAULT_SECTORS.includes(s as never))],
+    [state.customSectors],
+  );
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = calc.rows.filter((r) => {
+      if (q && !`${r.asset.name} ${r.asset.ticker} ${r.asset.sector}`.toLowerCase().includes(q)) return false;
+      if (groupFilter !== 'todos' && r.asset.group !== groupFilter) return false;
+      if (currencyFilter !== 'todas' && r.asset.currency !== currencyFilter) return false;
+      if (statusFilter !== 'todos' && r.status !== statusFilter) return false;
+      return true;
+    });
+    const value = (r: (typeof filtered)[number]) =>
+      sortKey === 'name'
+        ? r.asset.name
+        : sortKey === 'value'
+          ? r.currentValue
+          : r[sortKey];
+    return [...filtered].sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      const cmp = typeof va === 'string' ? va.localeCompare(vb as string, 'pt-BR') : (va as number) - (vb as number);
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [calc.rows, search, groupFilter, currencyFilter, statusFilter, sortKey, sortAsc]);
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) setSortAsc(!sortAsc);
+    else {
+      setSortKey(key);
+      setSortAsc(key === 'name');
+    }
+  };
+
+  const saveAsset = (asset: Asset, newSector: string | null) => {
+    update((prev) => ({
+      ...prev,
+      assets: prev.assets.some((a) => a.id === asset.id)
+        ? prev.assets.map((a) => (a.id === asset.id ? asset : a))
+        : [...prev.assets, asset],
+      customSectors:
+        newSector && !prev.customSectors.includes(newSector)
+          ? [...prev.customSectors, newSector]
+          : prev.customSectors,
+    }));
+    setEditing(null);
+    notify(`Ativo "${asset.name}" salvo.`);
+  };
+
+  const SortHeader = ({ label, sort, className = '' }: { label: string; sort: SortKey; className?: string }) => (
+    <th className={`py-2 pr-3 font-semibold ${className}`}>
+      <button type="button" onClick={() => toggleSort(sort)} className="inline-flex items-center gap-1 hover:text-emerald-600">
+        {label}
+        {sortKey === sort && (sortAsc ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
+      </button>
+    </th>
+  );
+
+  return (
+    <Card
+      title="Ativos"
+      subtitle={`${state.assets.length} cadastrados · % atual soma ${fmtPct(calc.sumCurrentPct)} · % ideal soma ${fmtPct(calc.sumIdealPct)}`}
+      action={
+        <button
+          type="button"
+          onClick={() => setEditing('novo')}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          <Plus size={16} aria-hidden /> Novo ativo
+        </button>
+      }
+    >
+      {/* Busca e filtros */}
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <label className="relative block lg:col-span-2">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            className={`${inputClasses} pl-9`}
+            placeholder="Buscar por nome, ticker ou setor…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Buscar ativos"
+          />
+        </label>
+        <select className={inputClasses} value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} aria-label="Filtrar por grupo">
+          <option value="todos">Todos os grupos</option>
+          {GROUPS.map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+        </select>
+        <select className={inputClasses} value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)} aria-label="Filtrar por moeda">
+          <option value="todas">Todas as moedas</option>
+          {CURRENCIES.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select className={inputClasses} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtrar por situação">
+          <option value="todos">Todas as situações</option>
+          <option value="ok">No alvo</option>
+          <option value="sobre">Sobrealocado</option>
+          <option value="sub">Subalocado</option>
+          <option value="fora-do-plano">Fora do plano</option>
+        </select>
+      </div>
+
+      {state.assets.length === 0 ? (
+        <EmptyState>
+          Nenhum ativo ainda. Toque em <strong>Novo ativo</strong> ou carregue o exemplo no Painel.
+        </EmptyState>
+      ) : rows.length === 0 ? (
+        <EmptyState>Nenhum ativo passa nos filtros atuais.</EmptyState>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="tnum w-full min-w-[760px] text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <SortHeader label="Ativo" sort="name" />
+                <th className="py-2 pr-3 font-semibold">Grupo · Setor</th>
+                <th className="py-2 pr-3 font-semibold">Moeda</th>
+                <SortHeader label="Valor atual" sort="value" className="text-right" />
+                <SortHeader label="% atual" sort="currentPct" className="text-right" />
+                <SortHeader label="% ideal" sort="idealPct" className="text-right" />
+                <th className="py-2 pr-3 font-semibold">Situação</th>
+                <th className="py-2 text-right font-semibold">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.asset.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 dark:border-slate-800/60 dark:hover:bg-slate-800/40">
+                  <td className="py-2 pr-3">
+                    <div className="font-medium">{r.asset.name}</div>
+                    {r.asset.ticker && <div className="text-xs text-slate-400">{r.asset.ticker}</div>}
+                  </td>
+                  <td className="py-2 pr-3">
+                    {r.asset.group}
+                    <div className="text-xs text-slate-400">
+                      {classificationOf(r.asset.group)} · {r.asset.sector}
+                    </div>
+                  </td>
+                  <td className="py-2 pr-3">{r.asset.currency}</td>
+                  <td className="py-2 pr-3 text-right">
+                    {r.asset.valueBRL != null ? fmtBRL(r.asset.valueBRL) : fmtBRL(r.currentValue)}
+                    {r.asset.valueBRL == null && <div className="text-xs text-slate-400">estimado pelo %</div>}
+                  </td>
+                  <td className="py-2 pr-3 text-right font-semibold">{fmtPct(r.currentPct)}</td>
+                  <td className="py-2 pr-3 text-right">{fmtPct(r.idealPct)}</td>
+                  <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                  <td className="py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(r.asset)}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 dark:hover:bg-slate-800"
+                      aria-label={`Editar ${r.asset.name}`}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(r.asset)}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+                      aria-label={`Excluir ${r.asset.name}`}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {editing && (
+        <AssetForm
+          initial={editing === 'novo' ? null : editing}
+          sectors={sectors}
+          onSave={saveAsset}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmModal
+          title={`Excluir "${deleting.name}"?`}
+          message="O ativo sai da carteira e dos cálculos. Essa ação não tem desfazer (exporte um backup antes, se quiser)."
+          confirmLabel="Excluir ativo"
+          danger
+          onConfirm={() => {
+            update((prev) => ({ ...prev, assets: prev.assets.filter((a) => a.id !== deleting.id) }));
+            setDeleting(null);
+            notify(`Ativo "${deleting.name}" excluído.`);
+          }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+    </Card>
+  );
+}
+
+function AssetForm({
+  initial,
+  sectors,
+  onSave,
+  onClose,
+}: {
+  initial: Asset | null;
+  sectors: string[];
+  onSave: (asset: Asset, newSector: string | null) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [ticker, setTicker] = useState(initial?.ticker ?? '');
+  const [group, setGroup] = useState<Group | ''>(initial?.group ?? '');
+  const [sector, setSector] = useState(initial?.sector ?? '');
+  const [newSector, setNewSector] = useState('');
+  const [currency, setCurrency] = useState<Currency | ''>(initial?.currency ?? '');
+  const [value, setValue] = useState(inputValue(initial?.valueBRL));
+  const [currentPct, setCurrentPct] = useState(inputValue(initial?.currentPct));
+  const [idealPct, setIdealPct] = useState(initial ? inputValue(initial.idealPct) : '');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = () => {
+    const finalSector = sector === '__novo__' ? newSector.trim() : sector;
+    const valueN = parseNumberInput(value);
+    const currentN = parseNumberInput(currentPct);
+    const idealN = parseNumberInput(idealPct);
+    if (!name.trim()) return setError('Informe o nome do ativo.');
+    if (!group) return setError('Selecione o grupo.');
+    if (!finalSector) return setError('Selecione ou crie o setor.');
+    if (!currency) return setError('Selecione a moeda.');
+    if (valueN !== null && (Number.isNaN(valueN) || valueN < 0)) return setError('Valor em R$ inválido.');
+    if (currentN !== null && (Number.isNaN(currentN) || currentN < 0 || currentN > 100))
+      return setError('% atual deve ficar entre 0 e 100.');
+    if (idealN === null || Number.isNaN(idealN) || idealN < 0 || idealN > 100)
+      return setError('Informe o % ideal entre 0 e 100 (0 = fora do plano).');
+    onSave(
+      {
+        id: initial?.id ?? uid(),
+        name: name.trim(),
+        ticker: ticker.trim(),
+        group,
+        sector: finalSector,
+        currency,
+        valueBRL: valueN,
+        currentPct: currentN,
+        idealPct: idealN,
+      },
+      sector === '__novo__' ? finalSector : null,
+    );
+  };
+
+  return (
+    <Modal title={initial ? `Editar ${initial.name}` : 'Novo ativo'} onClose={onClose} wide>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block sm:col-span-2">
+          <span className={labelClasses}>Nome *</span>
+          <input className={inputClasses} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Tesouro IPCA+ 2029" />
+        </label>
+        <label className="block">
+          <span className={labelClasses}>Ticker (opcional)</span>
+          <input className={inputClasses} value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="Ex.: BBAS3, VT, BTC/BRL" />
+        </label>
+        <label className="block">
+          <span className={labelClasses}>Grupo *</span>
+          <select className={inputClasses} value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+            <option value="">Selecione…</option>
+            {GROUPS.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+          {group && (
+            <span className="mt-1 block text-xs text-slate-500">
+              Classificação derivada: {classificationOf(group)}
+            </span>
+          )}
+        </label>
+        <label className="block">
+          <span className={labelClasses}>Setor *</span>
+          <select className={inputClasses} value={sector} onChange={(e) => setSector(e.target.value)}>
+            <option value="">Selecione…</option>
+            {sectors.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+            <option value="__novo__">＋ Criar setor personalizado…</option>
+          </select>
+        </label>
+        {sector === '__novo__' && (
+          <label className="block">
+            <span className={labelClasses}>Novo setor *</span>
+            <input className={inputClasses} value={newSector} onChange={(e) => setNewSector(e.target.value)} placeholder="Ex.: Agro" />
+          </label>
+        )}
+        <label className="block">
+          <span className={labelClasses}>Moeda *</span>
+          <select className={inputClasses} value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+            <option value="">Selecione…</option>
+            {CURRENCIES.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={labelClasses}>Valor atual em R$ (opcional)</span>
+          <input className={inputClasses} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Ex.: 12.500,00" />
+          <span className="mt-1 block text-xs text-slate-500">Se informado, o % atual é calculado dele.</span>
+        </label>
+        <label className="block">
+          <span className={labelClasses}>% atual (opcional)</span>
+          <input className={inputClasses} inputMode="decimal" value={currentPct} onChange={(e) => setCurrentPct(e.target.value)} placeholder="Ex.: 7,5" />
+          <span className="mt-1 block text-xs text-slate-500">Use quando não souber o valor em R$.</span>
+        </label>
+        <label className="block">
+          <span className={labelClasses}>% ideal *</span>
+          <input className={inputClasses} inputMode="decimal" value={idealPct} onChange={(e) => setIdealPct(e.target.value)} placeholder="Ex.: 45" />
+          <span className="mt-1 block text-xs text-slate-500">0 = ativo fora do plano (candidato a venda).</span>
+        </label>
+      </div>
+      {error && <p className="mt-3 text-sm font-medium text-rose-600 dark:text-rose-400">{error}</p>}
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+          Cancelar
+        </button>
+        <button type="button" onClick={submit} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+          Salvar ativo
+        </button>
+      </div>
+    </Modal>
+  );
+}

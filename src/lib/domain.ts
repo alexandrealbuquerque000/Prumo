@@ -1,0 +1,377 @@
+// Núcleo de cálculo do Rebalanceia — funções puras, testáveis, sem React.
+//
+// Reproduz fielmente as fórmulas da planilha original e corrige as
+// fragilidades dela:
+//  - Sem vendas (coluna J): rateia o aporte entre os ativos abaixo do
+//    ideal, proporcional ao déficit (ideal − atual).
+//  - Com vendas (coluna K): K = (P + A)·ideal − P·atual; negativo = vender.
+//  - Checagem = atual/ideal, mas ideal 0 com posição > 0 vira alerta
+//    "fora do plano" (na planilha aparecia 0 e mascarava a sobrealocação).
+//  - Tolerâncias alertam sobre E subalocação (na planilha, só sobre).
+
+import {
+  Asset,
+  Classification,
+  Currency,
+  GROUPS,
+  GROUP_CLASSIFICATION,
+  Group,
+  Plan,
+  Status,
+  Tolerances,
+} from '../types';
+
+export const EPS = 1e-9;
+
+export function classificationOf(group: Group): Classification {
+  return GROUP_CLASSIFICATION[group];
+}
+
+/** Soma dos valores em R$ informados nos ativos. */
+export function sumValues(assets: Asset[]): number {
+  return assets.reduce((s, a) => s + (a.valueBRL ?? 0), 0);
+}
+
+/**
+ * Patrimônio atual (P): soma dos valores dos ativos ou valor manual.
+ * No modo "soma", se nenhum ativo tem valor em R$ (carteira só em %,
+ * como na planilha), cai para o valor manual informado.
+ */
+export function patrimonyOf(
+  assets: Asset[],
+  mode: 'soma' | 'manual',
+  manual: number | null,
+): number {
+  const soma = sumValues(assets);
+  if (mode === 'manual') return manual ?? 0;
+  return soma > 0 ? soma : (manual ?? 0);
+}
+
+/**
+ * % atual efetivo de um ativo: derivado do valor em R$ quando informado
+ * (valor ÷ soma dos valores), senão o % digitado à mão, senão 0.
+ */
+export function currentPctOf(asset: Asset, assets: Asset[]): number {
+  const soma = sumValues(assets);
+  if (asset.valueBRL != null && soma > 0) return (asset.valueBRL / soma) * 100;
+  return asset.currentPct ?? 0;
+}
+
+export interface AssetCalc {
+  asset: Asset;
+  currentPct: number;
+  idealPct: number;
+  /** ideal − atual, em pontos percentuais. */
+  diffPp: number;
+  /** atual/ideal; Infinity quando ideal é 0 e há posição. */
+  check: number;
+  status: Status;
+  /** R$ a comprar no modo sem vendas (nunca negativo). */
+  buyNoSell: number;
+  /** R$ no modo com vendas; negativo = vender. */
+  tradeWithSell: number;
+  /** Valor atual estimado em R$ (P × % atual). */
+  currentValue: number;
+  /** Valor-alvo em R$ após o aporte (P+A) × % ideal. */
+  targetValue: number;
+}
+
+/** Razão atual/ideal tratando ideal 0 sem mascarar posição existente. */
+export function checkRatio(currentPct: number, idealPct: number): number {
+  if (idealPct > EPS) return currentPct / idealPct;
+  return currentPct > EPS ? Infinity : 1;
+}
+
+/**
+ * Semáforo por tolerância: sobrealocado se checagem > tolerância;
+ * subalocado se checagem < 1/tolerância (folga simétrica em razão).
+ */
+export function statusOf(currentPct: number, idealPct: number, tolerance: number): Status {
+  if (idealPct <= EPS && currentPct > EPS) return 'fora-do-plano';
+  if (idealPct <= EPS) return 'ok';
+  const ratio = currentPct / idealPct;
+  if (ratio > tolerance) return 'sobre';
+  if (ratio < 1 / tolerance) return 'sub';
+  return 'ok';
+}
+
+export interface PortfolioCalc {
+  patrimony: number;
+  aporte: number;
+  rows: AssetCalc[];
+  sumCurrentPct: number;
+  sumIdealPct: number;
+  /** Soma dos déficits positivos (denominador do rateio sem vendas). */
+  sumDeficits: number;
+  totalBuyNoSell: number;
+  totalTradeWithSell: number;
+}
+
+/** Calcula o rebalanceamento completo, ativo a ativo. */
+export function calcPortfolio(
+  assets: Asset[],
+  patrimony: number,
+  aporte: number,
+  tolerances: Tolerances,
+): PortfolioCalc {
+  const currents = assets.map((a) => currentPctOf(a, assets));
+  const deficits = assets.map((a, i) => Math.max(a.idealPct - currents[i], 0));
+  const sumDeficits = deficits.reduce((s, d) => s + d, 0);
+
+  const rows: AssetCalc[] = assets.map((asset, i) => {
+    const currentPct = currents[i];
+    const idealPct = asset.idealPct;
+    // Fórmula J da planilha: A × déficit / Σ déficits positivos.
+    const buyNoSell = sumDeficits > EPS ? (aporte * deficits[i]) / sumDeficits : 0;
+    // Fórmula K da planilha: (P+A)·ideal − P·atual.
+    const tradeWithSell = ((patrimony + aporte) * idealPct - patrimony * currentPct) / 100;
+    return {
+      asset,
+      currentPct,
+      idealPct,
+      diffPp: idealPct - currentPct,
+      check: checkRatio(currentPct, idealPct),
+      status: statusOf(currentPct, idealPct, tolerances.asset),
+      buyNoSell,
+      tradeWithSell,
+      currentValue: (patrimony * currentPct) / 100,
+      targetValue: ((patrimony + aporte) * idealPct) / 100,
+    };
+  });
+
+  return {
+    patrimony,
+    aporte,
+    rows,
+    sumCurrentPct: currents.reduce((s, c) => s + c, 0),
+    sumIdealPct: assets.reduce((s, a) => s + a.idealPct, 0),
+    sumDeficits,
+    totalBuyNoSell: rows.reduce((s, r) => s + r.buyNoSell, 0),
+    totalTradeWithSell: rows.reduce((s, r) => s + r.tradeWithSell, 0),
+  };
+}
+
+export interface Aggregate {
+  key: string;
+  currentPct: number;
+  idealPct: number;
+  diffPp: number;
+  check: number;
+  status: Status;
+  buyNoSell: number;
+  tradeWithSell: number;
+  count: number;
+}
+
+/**
+ * Agrega as linhas calculadas por uma chave (grupo, classificação, setor
+ * ou moeda), somando também as duas distribuições — na planilha a
+ * distribuição sem vendas agregada não existia.
+ */
+export function aggregateBy(
+  rows: AssetCalc[],
+  keyOf: (row: AssetCalc) => string,
+  tolerance: number | null,
+  order?: string[],
+): Aggregate[] {
+  const map = new Map<string, Aggregate>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const agg =
+      map.get(key) ??
+      ({
+        key,
+        currentPct: 0,
+        idealPct: 0,
+        diffPp: 0,
+        check: 1,
+        status: 'neutro' as Status,
+        buyNoSell: 0,
+        tradeWithSell: 0,
+        count: 0,
+      } satisfies Aggregate);
+    agg.currentPct += row.currentPct;
+    agg.idealPct += row.idealPct;
+    agg.buyNoSell += row.buyNoSell;
+    agg.tradeWithSell += row.tradeWithSell;
+    agg.count += 1;
+    map.set(key, agg);
+  }
+  const list = [...map.values()];
+  for (const agg of list) {
+    agg.diffPp = agg.idealPct - agg.currentPct;
+    agg.check = checkRatio(agg.currentPct, agg.idealPct);
+    agg.status = tolerance == null ? 'neutro' : statusOf(agg.currentPct, agg.idealPct, tolerance);
+  }
+  if (order) {
+    list.sort((a, b) => {
+      const ia = order.indexOf(a.key);
+      const ib = order.indexOf(b.key);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib) || a.key.localeCompare(b.key, 'pt-BR');
+    });
+  } else {
+    list.sort((a, b) => b.currentPct - a.currentPct || a.key.localeCompare(b.key, 'pt-BR'));
+  }
+  return list;
+}
+
+export const byGroup = (rows: AssetCalc[], t: Tolerances) =>
+  aggregateBy(rows, (r) => r.asset.group, t.group, [...GROUPS]);
+export const byClassification = (rows: AssetCalc[], t: Tolerances) =>
+  aggregateBy(rows, (r) => classificationOf(r.asset.group), t.classification, [
+    'Renda Fixa',
+    'Renda Variável',
+  ]);
+export const bySector = (rows: AssetCalc[], t: Tolerances) =>
+  aggregateBy(rows, (r) => r.asset.sector, t.sector);
+// Moedas não tinham regra de tolerância na planilha: status neutro.
+export const byCurrency = (rows: AssetCalc[]) =>
+  aggregateBy(rows, (r) => r.asset.currency, null, ['BRL', 'USD']);
+
+/** Totais RF/RV de um plano (soma dos grupos de cada classificação). */
+export function planClassificationTotals(plan: Plan): Record<Classification, number> {
+  const totals: Record<Classification, number> = { 'Renda Fixa': 0, 'Renda Variável': 0 };
+  for (const g of GROUPS) totals[classificationOf(g)] += plan.groups[g] ?? 0;
+  return totals;
+}
+
+export function planSum(plan: Plan): number {
+  return GROUPS.reduce((s, g) => s + (plan.groups[g] ?? 0), 0);
+}
+
+export interface PlanApplication {
+  /** Novo % ideal por id de ativo. */
+  newIdealById: Map<string, number>;
+  /** % do plano sem ativo correspondente no grupo (não alocado). */
+  unallocated: { group: Group; pct: number }[];
+}
+
+/**
+ * Desdobra um plano ( % por grupo) nos % ideais dos ativos: dentro de cada
+ * grupo, distribui proporcionalmente ao % ideal atual dos ativos; se todos
+ * estão em 0, proporcionalmente ao % atual; se também 0, em partes iguais.
+ * Grupo do plano sem nenhum ativo vira "não alocado" (aviso, não some).
+ */
+export function applyPlanToAssets(plan: Plan, assets: Asset[]): PlanApplication {
+  const newIdealById = new Map<string, number>();
+  const unallocated: { group: Group; pct: number }[] = [];
+
+  for (const group of GROUPS) {
+    const target = plan.groups[group] ?? 0;
+    const members = assets.filter((a) => a.group === group);
+    if (members.length === 0) {
+      if (target > EPS) unallocated.push({ group, pct: target });
+      continue;
+    }
+    if (target <= EPS) {
+      for (const m of members) newIdealById.set(m.id, 0);
+      continue;
+    }
+    let weights = members.map((m) => Math.max(m.idealPct, 0));
+    if (weights.reduce((s, w) => s + w, 0) <= EPS) {
+      weights = members.map((m) => Math.max(currentPctOf(m, assets), 0));
+    }
+    const totalWeight = weights.reduce((s, w) => s + w, 0);
+    members.forEach((m, i) => {
+      const share = totalWeight > EPS ? weights[i] / totalWeight : 1 / members.length;
+      newIdealById.set(m.id, target * share);
+    });
+  }
+  return { newIdealById, unallocated };
+}
+
+export interface SimulationInput {
+  patrimony: number;
+  monthlyAporte: number;
+  months: number;
+  /** Rentabilidade mensal em % (ex.: 0.8 = 0,8% a.m.), igual p/ todos. */
+  monthlyReturnPct: number;
+  goal: number | null;
+}
+
+export interface SimulationMonth {
+  month: number;
+  patrimony: number;
+  totalAported: number;
+  earnings: number;
+}
+
+export interface SimulationResult {
+  series: SimulationMonth[];
+  finalPatrimony: number;
+  totalAported: number;
+  earnings: number;
+  /** Mês em que a meta é atingida (null se não atinge no período). */
+  goalMonth: number | null;
+  /**
+   * % final projetado por ativo se cada aporte mensal for direcionado
+   * sem vendas (rateio por déficit), sem rentabilidade diferenciada.
+   */
+  projectedPctById: Map<string, number>;
+}
+
+/**
+ * Simulador de aportes futuros: patrimônio mês a mês (aporte no início do
+ * mês, rentabilidade sobre o saldo) e projeção da alocação dirigindo os
+ * aportes pelo rateio sem vendas.
+ */
+export function simulate(input: SimulationInput, assets: Asset[]): SimulationResult {
+  const { patrimony, monthlyAporte, months, monthlyReturnPct, goal } = input;
+  const r = monthlyReturnPct / 100;
+  const series: SimulationMonth[] = [
+    { month: 0, patrimony, totalAported: 0, earnings: 0 },
+  ];
+  let balance = patrimony;
+  let goalMonth: number | null = goal != null && patrimony >= goal ? 0 : null;
+  for (let m = 1; m <= months; m++) {
+    balance = (balance + monthlyAporte) * (1 + r);
+    const totalAported = monthlyAporte * m;
+    series.push({
+      month: m,
+      patrimony: balance,
+      totalAported,
+      earnings: balance - patrimony - totalAported,
+    });
+    if (goal != null && goalMonth == null && balance >= goal) goalMonth = m;
+  }
+
+  // Projeção da alocação: valores por ativo crescem à mesma taxa e cada
+  // aporte é rateado sem vendas pelos déficits do momento.
+  const values = new Map<string, number>(
+    assets.map((a) => [a.id, (patrimony * currentPctOf(a, assets)) / 100]),
+  );
+  for (let m = 1; m <= months; m++) {
+    const total = [...values.values()].reduce((s, v) => s + v, 0);
+    const deficits = assets.map((a) => {
+      const pct = total > EPS ? ((values.get(a.id) ?? 0) / total) * 100 : 0;
+      return Math.max(a.idealPct - pct, 0);
+    });
+    const sumDef = deficits.reduce((s, d) => s + d, 0);
+    assets.forEach((a, i) => {
+      const buy = sumDef > EPS ? (monthlyAporte * deficits[i]) / sumDef : 0;
+      values.set(a.id, ((values.get(a.id) ?? 0) + buy) * (1 + r));
+    });
+  }
+  const finalTotal = [...values.values()].reduce((s, v) => s + v, 0);
+  const projectedPctById = new Map<string, number>(
+    assets.map((a) => [
+      a.id,
+      finalTotal > EPS ? ((values.get(a.id) ?? 0) / finalTotal) * 100 : 0,
+    ]),
+  );
+
+  const last = series[series.length - 1];
+  return {
+    series,
+    finalPatrimony: last.patrimony,
+    totalAported: last.totalAported,
+    earnings: last.earnings,
+    goalMonth,
+    projectedPctById,
+  };
+}
+
+/** Moedas presentes na carteira (para filtros). */
+export function currenciesPresent(assets: Asset[]): Currency[] {
+  return [...new Set(assets.map((a) => a.currency))];
+}
