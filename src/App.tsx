@@ -1,4 +1,5 @@
-// Prumo — sua carteira no prumo: metas por nível e aporte sem vender à toa.
+// Prumo — sua carteira no prumo: metas coerentes entre níveis (a meta
+// do ativo é a fonte única) e aporte sem vender à toa.
 // 100% local.
 //
 // Sem login, sem servidor, sem chamadas de rede: o estado inteiro vive no
@@ -91,7 +92,8 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const patrimony = patrimonyOf(state.assets, state.patrimonyMode, state.manualPatrimony);
+  // Patrimônio é sempre a soma dos valores dos ativos (sem valor manual).
+  const patrimony = patrimonyOf(state.assets);
   const aporte = state.aporte ?? 0;
   const calc = useMemo(
     () => calcPortfolio(state.assets, patrimony, aporte, state.tolerances),

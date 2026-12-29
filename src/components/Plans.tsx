@@ -1,8 +1,10 @@
-// Planos de alocação (seção da tela de Metas): padrão (RF70/RV30), USMLE
-// (RF95/RV5) e personalizados. Aplicar desdobra o % por grupo nos % ideais
-// dos ativos e nas metas de grupo/classificação, com prévia.
+// Planos de alocação (seção da tela de Metas): o Padrão (RF70/RV30) como
+// exemplo embutido e os personalizados do usuário. Aplicar desdobra o %
+// por grupo nos % ideais dos ativos (fonte única) com prévia — grupo,
+// classificação, setor e moeda derivam dos ativos e acompanham sozinhos.
+// Salvar a carteira atual como plano captura a soma derivada por grupo.
 import { useState } from 'react';
-import { Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Camera, Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, ConfirmModal, Modal, inputClasses, labelClasses } from './ui';
 import { CurrentVsIdealBars } from './charts';
@@ -10,9 +12,10 @@ import { applyPlanToAssets, byGroup, planClassificationTotals, planSum } from '.
 import { fmtPct, inputValue, parseNumberInput } from '../lib/format';
 import { GROUPS, Group, Plan } from '../types';
 import { uid } from '../lib/storage';
+import { planGroupsFromAssets } from '../lib/goals';
 
 export function Plans({ state, update, calc, notify }: SectionProps) {
-  const [editing, setEditing] = useState<Plan | 'novo' | null>(null);
+  const [editing, setEditing] = useState<Plan | 'novo' | 'carteira' | null>(null);
   const [applying, setApplying] = useState<Plan | null>(null);
   const [deleting, setDeleting] = useState<Plan | null>(null);
   const groupsNow = byGroup(calc.rows, state.tolerances);
@@ -41,18 +44,12 @@ export function Plans({ state, update, calc, notify }: SectionProps) {
 
   const applyPlan = (plan: Plan) => {
     const { newIdealById } = applyPlanToAssets(plan, state.assets);
-    const totals = planClassificationTotals(plan);
     update((prev) => ({
       ...prev,
       activePlanId: plan.id,
+      // Só as metas dos ativos mudam (fonte única): os demais níveis
+      // são somas derivadas e passam a refletir o plano sozinhos.
       assets: prev.assets.map((a) => ({ ...a, idealPct: newIdealById.get(a.id) ?? a.idealPct })),
-      // O plano é uma meta de grupo: as metas de grupo/classificação
-      // acompanham, para os níveis não divergirem à toa.
-      goals: {
-        ...prev.goals,
-        group: { ...plan.groups },
-        classification: { ...totals },
-      },
     }));
     setApplying(null);
     notify(`Plano "${plan.name}" aplicado aos % ideais dos ativos.`);
@@ -62,15 +59,26 @@ export function Plans({ state, update, calc, notify }: SectionProps) {
     <div className="space-y-4">
       <Card
         title="Planos de alocação"
-        subtitle="Atalhos de meta por grupo. Aplicar desdobra nos ativos (proporcional ao ideal atual dentro do grupo) e atualiza as metas de grupo e classificação."
+        subtitle="Atalhos de meta por grupo. Aplicar desdobra nos ativos (proporcional à meta atual dentro do grupo); os outros níveis derivam dos ativos e acompanham."
         action={
-          <button
-            type="button"
-            onClick={() => setEditing('novo')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            <Plus size={16} aria-hidden /> Novo plano
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setEditing('carteira')}
+              disabled={state.assets.length === 0}
+              title="Captura a soma derivada das metas atuais por grupo"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+            >
+              <Camera size={16} aria-hidden /> Salvar metas atuais como plano
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing('novo')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+            >
+              <Plus size={16} aria-hidden /> Novo plano
+            </button>
+          </div>
         }
       >
         <div className="grid gap-4 lg:grid-cols-2">
@@ -162,7 +170,10 @@ export function Plans({ state, update, calc, notify }: SectionProps) {
 
       {editing && (
         <PlanForm
-          initial={editing === 'novo' ? null : editing}
+          initial={editing === 'novo' || editing === 'carteira' ? null : editing}
+          // Salvar a partir da carteira: % por grupo = soma derivada das
+          // metas dos ativos (coerente com todos os níveis por construção).
+          presetGroups={editing === 'carteira' ? planGroupsFromAssets(state.assets) : undefined}
           onSave={savePlan}
           onClose={() => setEditing(null)}
         />
@@ -272,10 +283,13 @@ function ApplyPreview({
 
 function PlanForm({
   initial,
+  presetGroups,
   onSave,
   onClose,
 }: {
   initial: Plan | null;
+  /** % por grupo pré-preenchidos (salvar metas atuais da carteira). */
+  presetGroups?: Record<Group, number>;
   onSave: (plan: Plan) => void;
   onClose: () => void;
 }) {
@@ -283,7 +297,14 @@ function PlanForm({
   const [description, setDescription] = useState(initial?.description ?? '');
   const [groups, setGroups] = useState<Record<Group, string>>(() =>
     Object.fromEntries(
-      GROUPS.map((g) => [g, initial ? inputValue(initial.groups[g]) : '']),
+      GROUPS.map((g) => [
+        g,
+        initial
+          ? inputValue(initial.groups[g])
+          : presetGroups
+            ? inputValue(Math.round(presetGroups[g] * 100) / 100)
+            : '',
+      ]),
     ) as Record<Group, string>,
   );
   const [error, setError] = useState<string | null>(null);
@@ -311,7 +332,17 @@ function PlanForm({
   };
 
   return (
-    <Modal title={initial ? `Editar plano "${initial.name}"` : 'Novo plano'} onClose={onClose} wide>
+    <Modal
+      title={initial ? `Editar plano "${initial.name}"` : presetGroups ? 'Salvar metas atuais como plano' : 'Novo plano'}
+      onClose={onClose}
+      wide
+    >
+      {presetGroups && (
+        <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
+          Os % abaixo são a soma derivada das metas atuais dos ativos por grupo. Dê um nome e
+          salve — aplicar este plano depois reproduz exatamente esta alocação.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className={labelClasses}>Nome *</span>

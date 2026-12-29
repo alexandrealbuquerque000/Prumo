@@ -23,6 +23,23 @@ import {
 
 export const EPS = 1e-9;
 
+/** Único plano embutido do Prumo (exemplo da planilha: RF 70 × RV 30). */
+export const DEFAULT_PLAN: Plan = {
+  id: 'plano-padrao',
+  name: 'Padrão',
+  description: 'Plano vigente da planilha: Renda Fixa 70% × Renda Variável 30%.',
+  groups: {
+    'Ações': 7,
+    ETFs: 14,
+    FIIs: 8,
+    Criptomoedas: 1,
+    'Pré-fixada': 0,
+    'Inflação': 45,
+    'Pós-fixada': 25,
+  },
+  builtin: true,
+};
+
 export function classificationOf(group: Group): Classification {
   return GROUP_CLASSIFICATION[group];
 }
@@ -33,27 +50,25 @@ export function sumValues(assets: Asset[]): number {
 }
 
 /**
- * Patrimônio atual (P): soma dos valores dos ativos ou valor manual.
- * No modo "soma", se nenhum ativo tem valor em R$ (carteira só em %,
- * como na planilha), cai para o valor manual informado.
+ * Patrimônio atual (P): SEMPRE a soma dos valores em R$ dos ativos
+ * (v2.1 — não existe mais valor manual de patrimônio). Carteira só em %
+ * (nenhum valor informado) tem patrimônio 0 até os valores serem
+ * cadastrados nos ativos; as distribuições em % continuam funcionando.
  */
-export function patrimonyOf(
-  assets: Asset[],
-  mode: 'soma' | 'manual',
-  manual: number | null,
-): number {
-  const soma = sumValues(assets);
-  if (mode === 'manual') return manual ?? 0;
-  return soma > 0 ? soma : (manual ?? 0);
+export function patrimonyOf(assets: Asset[]): number {
+  return sumValues(assets);
 }
 
 /**
- * % atual efetivo de um ativo: derivado do valor em R$ quando informado
- * (valor ÷ soma dos valores), senão o % digitado à mão, senão 0.
+ * % atual efetivo de um ativo. Se algum ativo tem valor em R$, o % de
+ * todos vem dos valores (valor ÷ soma dos valores; quem não tem valor
+ * informado conta 0% — misturar valor e % digitado quebraria a soma).
+ * Sem nenhum valor (carteira só em %, como na planilha), vale o %
+ * digitado à mão de cada ativo.
  */
 export function currentPctOf(asset: Asset, assets: Asset[]): number {
   const soma = sumValues(assets);
-  if (asset.valueBRL != null && soma > 0) return (asset.valueBRL / soma) * 100;
+  if (soma > 0) return ((asset.valueBRL ?? 0) / soma) * 100;
   return asset.currentPct ?? 0;
 }
 

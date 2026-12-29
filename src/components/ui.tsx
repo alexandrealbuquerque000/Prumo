@@ -290,8 +290,10 @@ export function DeviationBar({
 }
 
 /**
- * % editável inline (meta na tabela): vazio = meta não definida (null),
- * sem valor padrão forçado. Confirma no blur/Enter, aceita vírgula.
+ * % editável inline (meta na tabela). Confirma no blur/Enter, aceita
+ * vírgula. Esvaziar o campo não apaga a meta (toda meta tem um valor —
+ * a do ativo ou a soma derivada): volta ao valor atual e avisa via
+ * onCommit(null) para a tela explicar.
  */
 export function InlinePct({
   value,
@@ -311,6 +313,7 @@ export function InlinePct({
     const parsed = parseNumberInput(draft);
     if (parsed === null) {
       setError(false);
+      setDraft(inputValue(value));
       onCommit(null);
       return;
     }

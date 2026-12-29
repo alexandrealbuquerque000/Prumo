@@ -4,15 +4,17 @@ Notação: `P` = patrimônio atual (R$), `A` = aporte (R$). Percentuais são
 sempre sobre o patrimônio, como na planilha original — sem conversão cambial:
 ativo em USD entra pelo seu % sobre o patrimônio em R$.
 
-## % atual de cada ativo
+## Patrimônio e % atual de cada ativo
 
-1. Se o ativo tem **valor em R$**, o % atual é `valor ÷ soma dos valores`.
-2. Senão, vale o **% atual digitado à mão**.
-3. Senão, 0%.
+O patrimônio `P` é **sempre a soma dos valores em R$ dos ativos** (não
+existe valor manual). Carteira só em % (nenhum valor informado) tem
+`P = 0` até os valores serem cadastrados.
 
-O patrimônio `P` é a soma dos valores dos ativos ou o valor manual,
-conforme o modo escolhido no Painel. No modo “soma”, se nenhum ativo tem
-valor em R$ (carteira só em %), usa-se o valor manual.
+1. Se algum ativo tem **valor em R$**, o % atual de todos deriva dos
+   valores: `valor ÷ soma dos valores` (quem não tem valor conta 0% —
+   misturar valor e % digitado quebraria a soma).
+2. Sem nenhum valor, vale o **% atual digitado à mão** de cada ativo.
+3. Sem valor nem %, 0%.
 
 ## Diferença e checagem
 
@@ -62,30 +64,38 @@ comprar/vender = (P + A) × ideal − P × atual
 Negativo = vender. A soma de todos os ativos é o aporte (quando % atual e
 % ideal somam 100% cada). Sem aporte, compras e vendas se anulam.
 
-## Metas por nível (v2)
+## Metas coerentes entre níveis (v2.1)
 
-Além da meta de cada ativo (`% ideal`, que dirige a distribuição do
-aporte), cada nível — grupo, classificação, setor e moeda — tem meta
-editável própria. Para cada item do nível:
+A meta de cada **ativo** (`% ideal`, que dirige a distribuição do
+aporte) é a **fonte única da verdade** — é a única meta guardada. As
+metas de grupo, classificação, setor e moeda são **derivadas**: a soma
+das metas dos ativos daquele recorte, calculada na hora. Por isso os
+níveis nunca se contradizem (classificação = soma dos grupos dela =
+soma dos ativos dela, sempre). Para cada item do nível:
 
 - **% atual** = soma dos % atuais dos ativos do recorte;
+- **meta** = soma dos % ideais dos ativos do recorte;
 - **desvio** = `meta − atual`; **checagem** = `atual ÷ meta`, com o
   semáforo da tolerância do nível;
-- **aporte sem vendas** = soma das compras sem vendas dos ativos do
-  recorte; **com vendas contra a meta do nível** =
-  `(P + A)·meta − P·atual`.
+- **aporte sem vendas / com vendas** = soma das distribuições dos
+  ativos do recorte (que, com metas derivadas, é igual a calcular
+  direto contra a meta do nível: `(P + A)·meta − P·atual`).
 
-A meta do nível não substitui a dos ativos: se divergirem (meta do nível
-≠ soma dos % ideais do recorte, soma do nível ≠ 100%, classificação ≠
-soma dos grupos dela), a tela de Metas avisa. A resolução é explícita:
-*aplicar o nível aos ativos* reescala os % ideais do recorte
-proporcionalmente até somarem a meta; *sincronizar a partir dos ativos*
-faz a meta do nível virar a soma dos ativos; *normalizar* reescala as
-metas do nível para 100%. Meta vazia (não definida) usa a soma dos
-ativos como referência, sem valor padrão forçado.
+**Editar um nível superior** (ex.: Renda Fixa 70% → 80%) redistribui o
+novo total entre os ativos do recorte, proporcionalmente às metas
+atuais deles (se todas 0, proporcional ao % atual; se também 0, partes
+iguais), com prévia antes → depois por ativo. Na prévia, **compensar
+nos demais ativos** reescala quem está fora do recorte para a soma
+geral continuar 100%; sem compensar, só o recorte muda e a prévia
+mostra a soma resultante. Recorte sem ativo não aceita meta.
 
-Na migração v1 → v2, as metas de nível nascem derivadas da soma dos
-% ideais dos ativos — coerentes com a carteira existente.
+A soma das metas dos ativos pode não fechar 100% (ex.: editando ativo a
+ativo): a tela avisa e oferece **normalizar para 100%** — reescala
+todas as metas proporcionalmente, com prévia. Nada é corrigido em
+silêncio.
+
+Na migração de estados antigos (v1/v2), metas independentes por nível
+e patrimônio manual são descartados e prevalecem as metas dos ativos.
 
 ## Índice de alinhamento e aporte para alinhar sem vender
 
@@ -110,7 +120,10 @@ O plano define o % ideal por grupo. Ao aplicar, dentro de cada grupo o %
 do plano é dividido entre os ativos na proporção do % ideal atual deles;
 se todos estão em 0, na proporção do % atual; se também 0, em partes
 iguais. Grupo do plano sem nenhum ativo fica **não alocado** (com aviso na
-prévia), em vez de sumir silenciosamente.
+prévia), em vez de sumir silenciosamente. Como os níveis derivam dos
+ativos, aplicar o plano deixa grupo, classificação, setor e moeda
+coerentes automaticamente. **Salvar metas atuais como plano** captura o
+% por grupo derivado das metas dos ativos.
 
 ## Simulador
 

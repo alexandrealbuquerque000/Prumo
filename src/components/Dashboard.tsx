@@ -1,10 +1,13 @@
-// Painel: patrimônio, aporte, alertas e visão geral atual × ideal.
+// Painel enxuto: patrimônio (sempre a soma dos valores dos ativos —
+// sem valor manual), aporte editável, alinhamento e visão atual × meta.
+// As metas de classificação/moeda exibidas são derivadas das metas dos
+// ativos (fonte única), como em todo o app.
 import { AlertTriangle, DollarSign, PiggyBank, Scale, Sparkles, Target, Wallet } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
 import { CurrentVsIdealBars, Donut } from './charts';
 import { AggregateTable } from './AggregateTable';
-import { alignmentScore, aporteToAlignNoSell, byClassification, byCurrency, byGroup, sumValues } from '../lib/domain';
+import { alignmentScore, aporteToAlignNoSell, byClassification, byCurrency, byGroup } from '../lib/domain';
 import { fmtBRL, fmtPct } from '../lib/format';
 import { exampleState, saveBackup } from '../lib/storage';
 import { useState } from 'react';
@@ -20,7 +23,8 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
   const alignAporte = aporteToAlignNoSell(calc.rows, patrimony);
   const biggest = [...calc.rows].sort((a, b) => b.currentPct - a.currentPct)[0];
   const alerts = calc.rows.filter((r) => r.status !== 'ok');
-  const somaValores = sumValues(state.assets);
+  const comValor = state.assets.filter((a) => a.valueBRL != null).length;
+  const semValor = state.assets.length - comValor;
   const sumWarn =
     state.assets.length > 0 &&
     (Math.abs(calc.sumCurrentPct - 100) > 0.05 || Math.abs(calc.sumIdealPct - 100) > 0.05);
@@ -34,62 +38,37 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
 
   return (
     <div className="space-y-4">
-      {/* Entradas principais: patrimônio e aporte */}
+      {/* Patrimônio derivado + aporte: sem campo manual de patrimônio */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Patrimônio e aporte" className="lg:col-span-2">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Patrimônio atual vem de
-              </span>
-              <div className="flex rounded-lg border border-slate-300 p-1 dark:border-slate-700" role="group" aria-label="Fonte do patrimônio">
-                {(
-                  [
-                    ['soma', 'Soma dos ativos'],
-                    ['manual', 'Valor manual'],
-                  ] as const
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => update({ patrimonyMode: mode })}
-                    className={`flex-1 rounded-md px-2 py-1.5 text-sm font-semibold transition ${
-                      state.patrimonyMode === mode
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                {state.patrimonyMode === 'soma'
-                  ? somaValores > 0
-                    ? `Soma dos valores em R$ dos ativos: ${fmtBRL(somaValores)}.`
-                    : 'Nenhum ativo tem valor em R$; usando o valor manual abaixo (carteira só em %, como na planilha).'
-                  : 'O patrimônio é o valor manual abaixo, independente dos ativos.'}
-              </p>
-            </div>
-            <div className="grid gap-3">
-              <NumberField
-                label="Patrimônio manual (R$)"
-                value={state.manualPatrimony}
-                onCommit={(v) => update({ manualPatrimony: v })}
-                placeholder="Ex.: 50.000"
-              />
-              <NumberField
-                label="Aporte (R$)"
-                value={state.aporte}
-                onCommit={(v) => update({ aporte: v })}
-                placeholder="Ex.: 2.000"
-                hint="Valor novo a distribuir no rebalanceamento."
-              />
-            </div>
-          </div>
+        <Card title="Aporte" subtitle="Patrimônio é a soma dos valores dos ativos — automático, sem digitar." className="order-2 self-start lg:order-1">
+          <NumberField
+            label="Aporte (R$)"
+            value={state.aporte}
+            onCommit={(v) => update({ aporte: v })}
+            placeholder="Ex.: 2.000"
+            hint="Valor novo a distribuir no rebalanceamento."
+          />
+          <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            {state.assets.length === 0
+              ? 'Cadastre ativos com valor em R$ e o patrimônio aparece sozinho, somando todos eles.'
+              : semValor === 0
+                ? `${comValor} ${comValor === 1 ? 'ativo somado' : 'ativos somados'} no patrimônio.`
+                : comValor === 0
+                  ? 'Nenhum ativo tem valor em R$ ainda: o patrimônio fica R$ 0 e os % atuais vêm do % digitado. Informe o valor de cada ativo para o patrimônio somar sozinho.'
+                  : `${semValor} de ${state.assets.length} ativos sem valor em R$ contam R$ 0 no patrimônio e 0% no % atual. Informe o valor deles em Ativos.`}
+          </p>
+          {semValor > 0 && state.assets.length > 0 && (
+            <button
+              type="button"
+              onClick={() => goTo('ativos')}
+              className="mt-2 text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+            >
+              Informar valores nos ativos →
+            </button>
+          )}
         </Card>
 
-        <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-md">
+        <div className="order-1 overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-md lg:order-2 lg:col-span-2">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-emerald-200">
@@ -134,7 +113,7 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
               <dt className="flex items-center gap-1 text-emerald-200"><DollarSign size={14} aria-hidden /> Dolarização</dt>
               <dd className="tnum mt-0.5 font-bold">{usd ? fmtPct(usd.currentPct, 1) : '0,0%'} em USD</dd>
               <dd className="tnum text-xs text-emerald-200/80">
-                meta {state.goals.currency.USD != null ? fmtPct(state.goals.currency.USD, 1) : usd ? fmtPct(usd.idealPct, 1) : '—'}
+                meta {usd ? fmtPct(usd.idealPct, 1) : '0,0%'}
               </dd>
             </div>
             <div>
@@ -169,9 +148,9 @@ export function Dashboard({ state, update, calc, patrimony, aporte, notify, goTo
         <div className="flex gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 shrink-0" size={18} aria-hidden />
           <p>
-            Conferência das somas: % atual soma <strong className="tnum">{fmtPct(calc.sumCurrentPct)}</strong> e %
-            ideal soma <strong className="tnum">{fmtPct(calc.sumIdealPct)}</strong> (o esperado é 100% em cada).
-            Os cálculos continuam, mas confira os ativos.
+            Conferência das somas: % atual soma <strong className="tnum">{fmtPct(calc.sumCurrentPct)}</strong> e as
+            metas dos ativos somam <strong className="tnum">{fmtPct(calc.sumIdealPct)}</strong> (o esperado é 100%
+            em cada). Os cálculos continuam; ajuste em Metas (dá para normalizar com prévia).
           </p>
         </div>
       )}

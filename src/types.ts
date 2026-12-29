@@ -72,23 +72,22 @@ export interface Tolerances {
   group: number; // padrão 1.2
   sector: number; // padrão 1.3
   asset: number; // padrão 1.5
-  currency: number; // padrão 1.2 (novo na v2: a planilha não tinha regra p/ moeda)
+  currency: number; // padrão 1.2 (a planilha não tinha regra p/ moeda)
 }
 
 /**
- * Metas (% ideal) editáveis por nível, além da meta de cada ativo
- * (Asset.idealPct). null = meta ainda não definida naquele item: a tela de
- * Metas mostra a soma dos % ideais dos ativos como referência, sem forçar
- * valor padrão. As metas de nível NÃO substituem as dos ativos — a
- * distribuição do aporte continua ativo a ativo; divergência entre os
- * níveis gera aviso e pode ser resolvida com "aplicar aos ativos" ou
- * "sincronizar a partir dos ativos".
+ * Metas derivadas por nível (v2.1 — fonte única da verdade): a meta de
+ * cada ATIVO (Asset.idealPct) é a única meta guardada. Grupo,
+ * classificação, setor e moeda são sempre a SOMA das metas dos ativos
+ * do recorte, calculada na hora — nunca um valor independente que possa
+ * contradizer os ativos. Editar um nível superior redistribui o novo
+ * total entre os ativos dele (ver lib/goals.ts).
  */
-export interface LevelGoals {
-  classification: Record<Classification, number | null>;
-  group: Record<Group, number | null>;
-  sector: Record<string, number | null>;
-  currency: Record<Currency, number | null>;
+export interface DerivedGoals {
+  classification: Record<Classification, number>;
+  group: Record<Group, number>;
+  sector: Record<string, number>;
+  currency: Record<Currency, number>;
 }
 
 export type GoalLevel = 'ativo' | 'grupo' | 'classificacao' | 'setor' | 'moeda';
@@ -120,19 +119,22 @@ export interface Snapshot {
 }
 
 export type Theme = 'claro' | 'escuro' | 'sistema';
-export type PatrimonyMode = 'soma' | 'manual';
 
+/**
+ * Estado salvo (localStorage/export). Versão 3 = Prumo v2.1: sem
+ * patrimônio manual (patrimônio é sempre a soma dos valores dos ativos)
+ * e sem metas independentes por nível (só a meta de cada ativo existe;
+ * os demais níveis são derivados). Estados v1/v2 são migrados na
+ * leitura descartando esses campos (ver lib/validation.ts).
+ */
 export interface AppState {
-  version: 2;
+  version: 3;
   assets: Asset[];
   plans: Plan[];
   activePlanId: string | null;
   customSectors: string[];
-  patrimonyMode: PatrimonyMode;
-  manualPatrimony: number | null;
   aporte: number | null;
   tolerances: Tolerances;
-  goals: LevelGoals;
   theme: Theme;
   snapshots: Snapshot[];
 }

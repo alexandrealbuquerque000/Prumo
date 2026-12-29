@@ -86,13 +86,26 @@ test('% atual derivado do valor em R$ tem prioridade sobre o % digitado', () => 
   approx(currentPctOf(assets[1], assets), 70);
 });
 
-test('patrimônio: soma dos valores, manual, e soma sem valores cai p/ manual', () => {
+test('% atual: com valores informados, ativo sem valor conta 0% (soma coerente)', () => {
+  const assets = [
+    asset({ valueBRL: 300 }),
+    asset({ valueBRL: null, currentPct: 50 }), // % digitado ignorado: há valores
+    asset({ valueBRL: 700 }),
+  ];
+  approx(currentPctOf(assets[0], assets), 30);
+  approx(currentPctOf(assets[1], assets), 0);
+  approx(currentPctOf(assets[2], assets), 70);
+  // Sem nenhum valor (carteira só em %), vale o % digitado.
+  const soPct = [asset({ currentPct: 40 }), asset({ currentPct: 60 })];
+  approx(currentPctOf(soPct[0], soPct), 40);
+  approx(currentPctOf(soPct[1], soPct), 60);
+});
+
+test('patrimônio: sempre a soma dos valores dos ativos', () => {
   const comValores = [asset({ valueBRL: 100 }), asset({ valueBRL: 250 })];
-  approx(patrimonyOf(comValores, 'soma', 999), 350);
-  approx(patrimonyOf(comValores, 'manual', 999), 999);
-  const soPct = [asset({ currentPct: 100 })];
-  approx(patrimonyOf(soPct, 'soma', 5000), 5000);
-  approx(patrimonyOf(soPct, 'soma', null), 0);
+  approx(patrimonyOf(comValores), 350);
+  approx(patrimonyOf([asset({ currentPct: 100 })]), 0);
+  approx(patrimonyOf([]), 0);
 });
 
 test('checagem: ideal 0 com posição não mascara (∞ e fora do plano)', () => {
@@ -141,9 +154,9 @@ test('agregados por grupo e classificação somam % e distribuições', () => {
   );
 });
 
-const USMLE: Plan = {
-  id: 'usmle',
-  name: 'USMLE',
+const DEFENSIVO: Plan = {
+  id: 'defensivo',
+  name: 'Defensivo',
   description: '',
   builtin: true,
   groups: {
@@ -165,7 +178,7 @@ test('aplicar plano: desdobra por grupo proporcional ao ideal atual', () => {
     asset({ group: 'Pós-fixada', idealPct: 25, currentPct: 36.6 }),
     asset({ group: 'FIIs', idealPct: 8, currentPct: 35.74 }),
   ];
-  const { newIdealById, unallocated } = applyPlanToAssets(USMLE, assets);
+  const { newIdealById, unallocated } = applyPlanToAssets(DEFENSIVO, assets);
   approx(newIdealById.get(assets[0].id)!, 4.5);
   approx(newIdealById.get(assets[1].id)!, 0.5);
   approx(newIdealById.get(assets[2].id)!, 65);
@@ -181,7 +194,7 @@ test('aplicar plano: grupo sem ativo vira não alocado; ideal zerado usa % atual
     asset({ group: 'Inflação', idealPct: 0, currentPct: 10 }),
     asset({ group: 'Inflação', idealPct: 0, currentPct: 30 }),
   ];
-  const { newIdealById, unallocated } = applyPlanToAssets(USMLE, assets);
+  const { newIdealById, unallocated } = applyPlanToAssets(DEFENSIVO, assets);
   approx(newIdealById.get(assets[0].id)!, 65 * 0.25);
   approx(newIdealById.get(assets[1].id)!, 65 * 0.75);
   // Criptomoedas 5% e Pós-fixada 30% não têm ativos.

@@ -12,12 +12,11 @@ import {
   Currency,
   GROUPS,
   Group,
-  LevelGoals,
   Plan,
   Snapshot,
   Tolerances,
 } from '../types';
-import { deriveGoalsFromAssets, emptyGoals } from './goals';
+import { DEFAULT_PLAN } from './domain';
 
 const MAX_ASSETS = 2000;
 const MAX_PLANS = 100;
@@ -177,64 +176,63 @@ function validateSnapshot(raw: unknown, i: number, errors: string[]): Snapshot |
 }
 
 /**
- * Valida as metas por nível (v2). Na v1 elas não existiam: são derivadas
- * da soma dos % ideais dos ativos (migração automática, sem perder nada).
+ * Plano embutido removido na v2.1: só sai do estado salvo se for
+ * reconhecível como o de fábrica intacto (mesmo id, builtin e mesmos
+ * nome/descrição/% por grupo). Cópia editada pelo usuário — mesmo com o
+ * mesmo id ou nome — é preservada (e perde a marca de embutido, porque
+ * não é mais o de fábrica). Planos do usuário nunca são apagados aqui.
  */
-function validateGoals(
-  raw: unknown,
-  assets: Asset[],
-  version: number,
-  errors: string[],
-): LevelGoals {
-  if (raw === undefined) {
-    return version === 1 ? deriveGoalsFromAssets(assets) : emptyGoals();
-  }
-  if (!isRecord(raw)) {
-    errors.push('Metas por nível inválidas.');
-    return emptyGoals();
-  }
-  const goals = emptyGoals();
-  const read = (
-    rec: unknown,
-    keys: string[] | null,
-    label: string,
-    target: Record<string, number | null>,
-  ) => {
-    if (rec === undefined) return;
-    if (!isRecord(rec)) {
-      errors.push(`Metas de ${label} inválidas.`);
-      return;
-    }
-    for (const [k, v] of Object.entries(rec)) {
-      if (keys && !keys.includes(k)) {
-        errors.push(`Meta de ${label} desconhecida: "${k}".`);
-        continue;
-      }
-      if (k.length > 60) {
-        errors.push(`Meta de ${label} com nome longo demais.`);
-        continue;
-      }
-      if (v === null) {
-        target[k] = null;
-        continue;
-      }
-      const n = pct(v);
-      if (n === null) errors.push(`Meta de ${label} "${k}" fora do intervalo 0–100.`);
-      else target[k] = n;
-    }
-  };
-  read(raw.classification, ['Renda Fixa', 'Renda Variável'], 'classificação',
-    goals.classification as Record<string, number | null>);
-  read(raw.group, [...GROUPS], 'grupo', goals.group as Record<string, number | null>);
-  read(raw.sector, null, 'setor', goals.sector);
-  read(raw.currency, [...CURRENCIES], 'moeda', goals.currency as Record<string, number | null>);
-  return goals;
+const REMOVED_BUILTIN_PLAN = {
+  id: 'plano-usmle',
+  name: 'USMLE',
+  description:
+    'Plano defensivo/liquidez para a fase do USMLE: Renda Fixa 95% × Renda Variável 5% (só criptomoedas).',
+  groups: {
+    'Ações': 0,
+    ETFs: 0,
+    FIIs: 0,
+    Criptomoedas: 5,
+    'Pré-fixada': 0,
+    'Inflação': 65,
+    'Pós-fixada': 30,
+  } as Record<Group, number>,
+};
+
+function isRemovedBuiltinPlan(plan: Plan): boolean {
+  return (
+    plan.id === REMOVED_BUILTIN_PLAN.id &&
+    plan.builtin &&
+    plan.name === REMOVED_BUILTIN_PLAN.name &&
+    plan.description === REMOVED_BUILTIN_PLAN.description &&
+    GROUPS.every((g) => plan.groups[g] === REMOVED_BUILTIN_PLAN.groups[g])
+  );
+}
+
+/**
+ * Migração de planos: remove o embutido descontinuado (só o intacto),
+ * preserva todos os planos do usuário e garante que nunca sobra lista
+ * vazia (se só havia o embutido removido, entra o Padrão).
+ */
+function migratePlans(plans: Plan[]): Plan[] {
+  const kept = plans
+    .filter((plan) => !isRemovedBuiltinPlan(plan))
+    .map((plan) =>
+      plan.id === REMOVED_BUILTIN_PLAN.id && plan.builtin
+        ? { ...plan, builtin: false } // cópia editada: vira plano do usuário
+        : plan,
+    );
+  return kept.length > 0 ? kept : [structuredClone(DEFAULT_PLAN)];
 }
 
 /**
  * Valida um objeto desconhecido como estado completo do Prumo.
- * Aceita a v2 (atual) e a v1 (nome antigo, sem metas por nível nem
- * tolerância de moeda), migrando a v1 automaticamente.
+ * Aceita v3 (atual, Prumo v2.1), v2 (metas independentes por nível e
+ * patrimônio manual) e v1 (nome antigo), migrando as antigas:
+ *  - patrimônio manual/modo e metas por nível são DESCARTADOS com
+ *    segurança (patrimônio vira a soma dos ativos; metas dos níveis
+ *    derivam das metas dos ativos, que prevalecem);
+ *  - o plano embutido descontinuado sai só se estiver intacto;
+ *  - ativos, planos do usuário, histórico e ajustes ficam intactos.
  */
 export function validateState(raw: unknown): ValidationResult {
   const errors: string[] = [];
@@ -247,9 +245,10 @@ export function validateState(raw: unknown): ValidationResult {
       ? raw.state
       : raw;
 
-  const version = root.version === 1 || root.version === 2 ? root.version : 0;
+  const version =
+    root.version === 1 || root.version === 2 || root.version === 3 ? root.version : 0;
   if (version === 0) {
-    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1 ou 2).`);
+    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2 ou 3).`);
   }
   if (!Array.isArray(root.assets) || root.assets.length > MAX_ASSETS) {
     errors.push('Lista de ativos ausente ou grande demais.');
@@ -316,7 +315,7 @@ export function validateState(raw: unknown): ValidationResult {
   const tolerances = {} as Tolerances;
   (['classification', 'group', 'sector', 'asset', 'currency'] as const).forEach((k) => {
     const v = tolerancesRaw[k];
-    // Tolerância de moeda nasceu na v2: na v1, ausência vira o padrão 1,2.
+    // Tolerância de moeda nasceu depois da v1: ausência vira o padrão 1,2.
     if (v === undefined && k === 'currency' && version === 1) {
       tolerances[k] = 1.2;
       return;
@@ -328,17 +327,14 @@ export function validateState(raw: unknown): ValidationResult {
     }
   });
 
-  const goals = validateGoals(root.goals, assets, version, errors);
-
-  const manualPatrimony = nullableMoney(root.manualPatrimony);
-  if (manualPatrimony === undefined) errors.push('Patrimônio manual inválido ou negativo.');
+  // Campos descontinuados (v1/v2): goals, manualPatrimony e
+  // patrimonyMode são simplesmente ignorados na migração — mesmo se
+  // vierem estranhos, não quebram nem apagam a carteira. O patrimônio
+  // passa a ser a soma dos ativos e as metas dos níveis derivam das
+  // metas dos ativos (fonte única).
   const aporte = nullableMoney(root.aporte);
   if (aporte === undefined) errors.push('Aporte inválido ou negativo.');
 
-  const patrimonyMode = root.patrimonyMode === 'manual' ? 'manual' : 'soma';
-  if (root.patrimonyMode !== undefined && root.patrimonyMode !== 'soma' && root.patrimonyMode !== 'manual') {
-    errors.push('Modo de patrimônio inválido (use "soma" ou "manual").');
-  }
   const theme =
     root.theme === 'claro' || root.theme === 'escuro' || root.theme === 'sistema'
       ? root.theme
@@ -346,10 +342,14 @@ export function validateState(raw: unknown): ValidationResult {
   if (root.theme !== undefined && !['claro', 'escuro', 'sistema'].includes(String(root.theme))) {
     errors.push('Tema inválido.');
   }
+  const migratedPlans = migratePlans(plans);
   const activePlanId =
-    typeof root.activePlanId === 'string' && plans.some((p) => p.id === root.activePlanId)
+    typeof root.activePlanId === 'string' &&
+    migratedPlans.some((p) => p.id === root.activePlanId)
       ? root.activePlanId
-      : null;
+      : (migratedPlans.find((p) => p.id === DEFAULT_PLAN.id)?.id ??
+        migratedPlans[0]?.id ??
+        null);
 
   if (errors.length > 0) return { ok: false, errors, state: null };
 
@@ -357,16 +357,13 @@ export function validateState(raw: unknown): ValidationResult {
     ok: true,
     errors: [],
     state: {
-      version: 2,
+      version: 3,
       assets,
-      plans,
+      plans: migratedPlans,
       activePlanId,
       customSectors,
-      patrimonyMode,
-      manualPatrimony: manualPatrimony ?? null,
       aporte: aporte ?? null,
       tolerances,
-      goals,
       theme,
       snapshots,
     },

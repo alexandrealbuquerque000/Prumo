@@ -2,14 +2,16 @@
 //
 // As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
 // chave apagaria a carteira de quem já usava o app. O conteúdo migrou de
-// v1 para v2 dentro da mesma chave (ver validation.ts).
-//  - rebalanceia.state.v1   → estado atual (conteúdo v2)
+// v1 para v2 e para v3 (Prumo v2.1) dentro da mesma chave (validation.ts).
+//  - rebalanceia.state.v1   → estado atual (conteúdo v3)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
 
-import { AppState, Asset, Group, Plan } from '../types';
-import { deriveGoalsFromAssets, emptyGoals } from './goals';
+import { AppState, Asset, Group } from '../types';
+import { DEFAULT_PLAN } from './domain';
 import { validateState } from './validation';
+
+export { DEFAULT_PLAN };
 
 export const STATE_KEY = 'rebalanceia.state.v1';
 export const BACKUP_KEY = 'rebalanceia.backup.v1';
@@ -21,51 +23,16 @@ export function uid(): string {
   );
 }
 
-export const DEFAULT_PLAN: Plan = {
-  id: 'plano-padrao',
-  name: 'Padrão',
-  description: 'Plano vigente da planilha: Renda Fixa 70% × Renda Variável 30%.',
-  groups: {
-    'Ações': 7,
-    ETFs: 14,
-    FIIs: 8,
-    Criptomoedas: 1,
-    'Pré-fixada': 0,
-    'Inflação': 45,
-    'Pós-fixada': 25,
-  },
-  builtin: true,
-};
-
-export const USMLE_PLAN: Plan = {
-  id: 'plano-usmle',
-  name: 'USMLE',
-  description:
-    'Plano defensivo/liquidez para a fase do USMLE: Renda Fixa 95% × Renda Variável 5% (só criptomoedas).',
-  groups: {
-    'Ações': 0,
-    ETFs: 0,
-    FIIs: 0,
-    Criptomoedas: 5,
-    'Pré-fixada': 0,
-    'Inflação': 65,
-    'Pós-fixada': 30,
-  },
-  builtin: true,
-};
-
 export function emptyState(): AppState {
   return {
-    version: 2,
+    version: 3,
     assets: [],
-    plans: [structuredClone(DEFAULT_PLAN), structuredClone(USMLE_PLAN)],
+    // Único plano embutido: o Padrão, como exemplo editável/duplicável.
+    plans: [structuredClone(DEFAULT_PLAN)],
     activePlanId: DEFAULT_PLAN.id,
     customSectors: [],
-    patrimonyMode: 'soma',
-    manualPatrimony: null,
     aporte: null,
     tolerances: { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 },
-    goals: emptyGoals(),
     theme: 'sistema',
     snapshots: [],
   };
@@ -126,8 +93,8 @@ export function exampleState(): AppState {
     currentPct: ideal,
     idealPct: ideal,
   }));
-  // Metas por nível derivadas dos % ideais do exemplo (coerentes desde o início).
-  return { ...base, assets, goals: deriveGoalsFromAssets(assets) };
+  // As metas dos níveis derivam dos % ideais dos ativos (fonte única).
+  return { ...base, assets };
 }
 
 function readKey(key: string): AppState | null {

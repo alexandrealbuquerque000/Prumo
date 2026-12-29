@@ -1,9 +1,9 @@
 {
   "name": "prumo",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
-  "description": "Prumo — metas de alocação por nível e aporte sem vender à toa. 100% local e privado, direto no navegador.",
+  "description": "Prumo — metas coerentes entre níveis (a meta do ativo é a fonte única) e aporte sem vender à toa. 100% local e privado, direto no navegador.",
   "license": "MIT",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

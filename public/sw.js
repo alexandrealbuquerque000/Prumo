@@ -1,7 +1,7 @@
 // Service worker do Prumo: cache-first para os arquivos do próprio
 // site, para abrir e funcionar 100% offline depois da primeira visita.
 // Nenhum dado do usuário passa por aqui (tudo fica no localStorage).
-const CACHE = 'prumo-v2';
+const CACHE = 'prumo-v2.1';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

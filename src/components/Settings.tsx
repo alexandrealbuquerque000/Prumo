@@ -307,7 +307,7 @@ export function Settings({ state, update, notify }: SectionProps) {
       {confirmWipe && (
         <ConfirmModal
           title="Apagar tudo mesmo?"
-          message="Ativos, planos, histórico e ajustes saem deste navegador e o app volta ao estado inicial (planos Padrão e USMLE). Uma cópia automática é guardada antes e pode ser restaurada aqui."
+          message="Ativos, planos, histórico e ajustes saem deste navegador e o app volta ao estado inicial (só o plano Padrão de exemplo). Uma cópia automática é guardada antes e pode ser restaurada aqui."
           confirmLabel="Apagar tudo"
           danger
           onConfirm={() => {

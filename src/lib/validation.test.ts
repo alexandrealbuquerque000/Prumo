@@ -11,7 +11,9 @@ test('estado vazio e de exemplo são válidos (ida e volta do export)', () => {
   const roundTrip = parseAndValidate(exportJSON(exemplo));
   assert.equal(roundTrip.ok, true);
   assert.equal(roundTrip.state!.assets.length, 36);
-  assert.equal(roundTrip.state!.plans.length, 2);
+  assert.equal(roundTrip.state!.plans.length, 1); // só o Padrão embutido
+  assert.equal(roundTrip.state!.plans[0].name, 'Padrão');
+  assert.equal(roundTrip.state!.version, 3);
   const somaIdeal = roundTrip.state!.assets.reduce((s, a) => s + a.idealPct, 0);
   assert.ok(Math.abs(somaIdeal - 100) < 1e-9, `soma ideal ${somaIdeal}`);
 });
@@ -73,7 +75,7 @@ test('ids duplicados, versão errada e tolerância inválida são rejeitados', (
 });
 
 test('erros apontam onde está o problema', () => {
-  const r = validateState({ version: 2, assets: [{ id: 'x' }], plans: [] });
+  const r = validateState({ version: 3, assets: [{ id: 'x' }], plans: [] });
   assert.equal(r.ok, false);
   assert.ok(r.errors.length >= 2);
   assert.ok(r.errors.some((e) => e.includes('planos')));

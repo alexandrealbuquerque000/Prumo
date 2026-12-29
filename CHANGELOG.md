@@ -4,6 +4,56 @@ Todas as mudanças relevantes do Prumo, no formato
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [2.1.0] — 2026-12-29
+
+### Alterado
+
+- **Metas coerentes entre níveis (fonte única da verdade)**: a meta de
+  cada ativo é a única meta guardada. Grupo, classificação (RF × RV),
+  setor e moeda/dolarização são sempre a **soma derivada** das metas dos
+  ativos daquele recorte — não existe mais meta independente por nível,
+  então nenhum nível pode contradizer outro. Os avisos de divergência
+  entre níveis e os botões de sincronizar/aplicar nível deixaram de
+  existir (a divergência ficou impossível por construção).
+- **Editar um nível superior** (ex.: Renda Fixa 70% → 80%) redistribui o
+  novo total entre os ativos do recorte, proporcionalmente às metas
+  atuais deles, com **prévia antes → depois por ativo** e confirmação.
+  Na prévia dá para escolher **compensar nos demais ativos** (soma geral
+  continua 100%) ou mexer só no recorte (a prévia mostra a soma
+  resultante). Recorte sem ativo não aceita meta: cadastre um ativo antes.
+- **Soma das metas** exibida na tela de Metas, com aviso se ≠ 100% e
+  botão **normalizar para 100%** proporcional, também com prévia. Nunca
+  há correção silenciosa.
+- **Painel sem patrimônio manual**: patrimônio é sempre a soma dos
+  valores em R$ dos ativos, automática. Painel reorganizado e enxuto
+  (patrimônio/alinhamento em destaque, aporte editável ao lado, aviso de
+  ativos sem valor). Com valores informados, o % atual de todos os
+  ativos deriva dos valores (quem não tem valor conta 0%); sem nenhum
+  valor, vale o % digitado, como na planilha.
+- **Planos**: só o **Padrão** (RF 70 × RV 30) continua como exemplo
+  embutido; o plano USMLE embutido foi removido do programa. Aplicar um
+  plano desdobra nos ativos e todos os níveis acompanham por derivação.
+  Novo botão **Salvar metas atuais como plano**, que captura a soma
+  derivada por grupo.
+
+### Migração (automática, sem apagar nada seu)
+
+- Estado salvo/backups v1 e v2 são lidos e migrados para o formato v3:
+  patrimônio manual e metas independentes por nível são descartados com
+  segurança (prevalecem as metas dos ativos); ativos, planos do
+  usuário, histórico, tolerâncias e tema ficam intactos.
+- O plano USMLE só sai do estado salvo se for o embutido **intacto**
+  (mesmo id e mesmos %); cópia editada ou plano seu com esse nome é
+  preservado. Se ele era o plano ativo, o ativo volta para o Padrão.
+
+### Testes
+
+- Ampliados para 39: patrimônio = soma dos ativos, meta derivada de
+  cada nível, redistribuição proporcional com/sem compensação,
+  normalização, plano aplicado coerente em todos os níveis, salvar
+  carteira como plano, migrações v1/v2 → v3 e ausência do USMLE
+  embutido com Padrão presente.
+
 ## [2.0.0] — 2026-12-29
 
 ### Alterado

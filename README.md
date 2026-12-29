@@ -4,8 +4,8 @@
 
 O Prumo alinha sua carteira às metas que você definiu — por **ativo, grupo,
 classificação (Renda Fixa × Renda Variável), setor e moeda/dolarização
-(BRL × USD)** — distribuindo cada aporte novo para quem está abaixo da meta,
-sem precisar vender nada. 100% local e privado, direto no navegador: sem
+(BRL × USD)**, sempre coerentes entre si — distribuindo cada aporte novo
+para quem está abaixo da meta, sem precisar vender nada. 100% local e privado, direto no navegador: sem
 login, sem servidor, sem rastreamento, funciona **offline** depois da
 primeira visita (PWA instalável) e nenhuma chamada de rede é feita.
 
@@ -17,21 +17,25 @@ carteira.
 
 ## ✨ O que ele faz
 
-- **Painel** — patrimônio (soma dos ativos ou manual), aporte, **índice de
-  alinhamento** 0–100, RF × RV, dolarização atual × meta, maior posição,
-  **aporte estimado para alinhar sem vender** e alertas de tolerância.
-- **Metas por nível** — % ideal editável direto na tabela para ativo, grupo,
-  classificação, setor e moeda, cada nível com % atual × meta, barra de
-  desvio, checagem (atual ÷ meta), semáforo por tolerância e distribuição do
-  aporte. **Consistência entre níveis** conferida o tempo todo: soma ≠ 100%,
-  meta do nível divergindo da soma dos ativos, classificação divergindo dos
-  grupos e meta sem ativo viram aviso — com resolução nos dois sentidos
-  (*aplicar o nível aos ativos*, *sincronizar a partir dos ativos*,
-  *normalizar para 100%*), nunca correção silenciosa.
-- **Planos de alocação** (dentro de Metas) — **Padrão** (RF 70% × RV 30%) e
-  **USMLE** (RF 95% × RV 5%) prontos, editáveis, duplicáveis e novos. Aplicar
-  desdobra o % por grupo nos ativos e atualiza as metas de grupo e
-  classificação, com prévia e aviso de % não alocado.
+- **Painel** — patrimônio (**sempre a soma dos valores dos ativos**, sem
+  valor manual), aporte editável, **índice de alinhamento** 0–100, RF × RV,
+  dolarização atual × meta, maior posição, **aporte estimado para alinhar
+  sem vender** e alertas de tolerância.
+- **Metas coerentes entre níveis** — a meta de cada **ativo** é a fonte
+  única da verdade; grupo, classificação, setor e moeda são a **soma
+  derivada** das metas dos ativos daquele recorte, então nunca se
+  contradizem. Cada nível mostra % atual × meta, barra de desvio, checagem
+  (atual ÷ meta), semáforo por tolerância e distribuição do aporte.
+  Editar um nível superior redistribui o novo total entre os ativos dele
+  (proporcional às metas atuais), com **prévia antes → depois** e opção de
+  compensar nos demais ativos para a soma continuar 100%. Soma das metas
+  ≠ 100% gera aviso e botão de **normalizar** com prévia — nunca correção
+  silenciosa.
+- **Planos de alocação** (dentro de Metas) — **Padrão** (RF 70% × RV 30)
+  como exemplo embutido, editável e duplicável, mais os seus planos.
+  Aplicar desdobra o % por grupo nos ativos (todos os níveis acompanham
+  por derivação), com prévia e aviso de % não alocado. **Salvar metas
+  atuais como plano** captura a soma derivada por grupo.
 - **Aporte nos dois modos da planilha**
   - *Sem vendas (coluna J):* rateia o aporte entre quem está abaixo da meta,
     proporcional ao déficit. Nunca vende. Mostra o **% após o aporte**.
@@ -48,8 +52,8 @@ carteira.
   aportes forem dirigidos sem vendas; **Histórico** de snapshots com
   comparação e evolução do patrimônio.
 - **Dados sob seu controle** — exportar/importar JSON com **validação
-  rigorosa** (arquivo inválido nunca substitui seus dados; backups da v1 são
-  importados e migrados), backup automático antes de operações destrutivas,
+  rigorosa** (arquivo inválido nunca substitui seus dados; backups antigos
+  são importados e migrados), backup automático antes de operações destrutivas,
   exemplo opcional sem valores pessoais e apagar tudo com confirmação.
 - **Tema claro/escuro/sistema**, responsivo para computador e celular,
   gráficos próprios em SVG/CSS (nenhuma biblioteca de gráficos).
@@ -95,7 +99,9 @@ O detalhamento está em [`docs/CALCULOS.md`](docs/CALCULOS.md). Resumo, com
 - Os dados vivem em `localStorage` nas chaves `rebalanceia.state.v1` /
   `rebalanceia.backup.v1` — mantidas do nome antigo de propósito, para a
   troca de nome não apagar a carteira de quem já usava o app; o conteúdo
-  migrou da v1 para a v2 automaticamente. Apagar os dados do navegador apaga
+  migrou automaticamente até o formato atual (v3, Prumo 2.1), descartando
+  patrimônio manual e metas independentes por nível sem tocar nos ativos
+  nem nos planos do usuário. Apagar os dados do navegador apaga
   a carteira — exporte o backup JSON de vez em quando.
 - O service worker só guarda em cache os arquivos do próprio site, para abrir
   offline. Veja [`SECURITY.md`](SECURITY.md).
@@ -106,12 +112,12 @@ O detalhamento está em [`docs/CALCULOS.md`](docs/CALCULOS.md). Resumo, com
 
 ```
 src/
-  types.ts              tipos, taxonomia e metas por nível
+  types.ts              tipos e taxonomia
   lib/
-    domain.ts           núcleo de cálculo (puro e testado)
-    goals.ts            metas por nível, consistência e sincronização
-    validation.ts       validação rigorosa + migração v1 → v2
-    storage.ts          localStorage, planos padrão e dados de exemplo
+    domain.ts           núcleo de cálculo + plano Padrão (puro e testado)
+    goals.ts            metas derivadas, redistribuição e normalização
+    validation.ts       validação rigorosa + migração v1/v2 → v3
+    storage.ts          localStorage e dados de exemplo
     format.ts           formatação pt-BR e leitura de números
     *.test.ts           testes (node --test via tsx)
   components/           telas (Painel, Metas+Planos, Aporte, Ativos,
