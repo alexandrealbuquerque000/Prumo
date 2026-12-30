@@ -1,18 +1,24 @@
-// Operações que mexem nos valores dos ativos: registrar o aporte feito
-// (atalho para aplicar a distribuição do momento, sem prometer
-// acompanhamento patrimonial — v2.3) e o cartão "aporte que resolve" do
-// Painel. Funções puras, sem React e sem rede — a tela só confirma a
-// prévia e oferece DESFAZER (nenhum histórico/snapshot é criado; o
-// desfazer vive só na memória).
+// Operações que mexem na posição (% atuais): registrar o aporte feito
+// (atalho: os % atuais viram os % de "como ficaria" depois de executar
+// a distribuição) e o cartão "aporte que resolve" do Painel. Funções
+// puras, sem React e sem rede — a tela só confirma a prévia e oferece
+// DESFAZER (nenhum histórico/snapshot é criado; o desfazer vive só na
+// memória). Não há valor em moeda por ativo guardado (v2.4): registrar
+// atualiza % atuais, nunca grava dinheiro por ativo nem patrimônio.
 
 import { Asset } from '../types';
 import { AssetCalc, EPS, aporteToAlignNoSell } from './domain';
 
 export type DistributionMode = 'sem-vendas' | 'com-vendas';
 
-/** Arredonda para centavos (valores em R$ nunca guardam fração de centavo). */
+/** Arredonda para centavos (estimativas em R$ exibidas/registradas). */
 export function roundCents(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+/** % guardado com precisão de sobra, sem ruído de ponto flutuante. */
+export function roundPct(v: number): number {
+  return Math.round(v * 1e6) / 1e6;
 }
 
 export interface DistributionEntry {
@@ -21,64 +27,81 @@ export interface DistributionEntry {
   ticker: string;
   /** Quanto entra (+) ou sai (−) do ativo, em R$, já em centavos. */
   delta: number;
-  /** Valor atual em R$ (0 quando o ativo ainda não tinha valor). */
-  oldValue: number;
-  /** Valor depois de registrar: oldValue + delta (nunca negativo). */
-  newValue: number;
+  /** % atual antes de registrar. */
+  oldPct: number;
+  /** % atual depois de registrar (o que é guardado). */
+  newPct: number;
+  /** Valor estimado antes: total opcional × % atual. */
+  estimatedOld: number;
+  /** Valor estimado depois: estimado antes + delta. */
+  estimatedNew: number;
 }
 
 /**
- * Monta a distribuição a registrar a partir do cálculo da tela de Aporte:
- * sem vendas usa as compras do rateio; com vendas usa compras/vendas até
- * o ideal. Cada valor é arredondado para centavos e a diferença de
- * arredondamento (no máximo alguns centavos) é ajustada no maior item,
- * para a soma registrada fechar exatamente com a soma calculada.
+ * Monta a distribuição a registrar a partir do cálculo da tela de
+ * Aporte, sobre o total opcional informado: sem vendas usa as compras
+ * do rateio (quem não compra é diluído: o % cai); com vendas usa
+ * compras/vendas até o ideal (o % novo é o próprio % ideal). Entram
+ * todos os ativos cujo % muda — registrar mexe na carteira inteira,
+ * não só em quem comprou. Deltas em centavos fecham exatos com a soma
+ * calculada (ajuste de arredondamento no maior item).
  */
 export function planDistribution(
   rows: AssetCalc[],
   mode: DistributionMode,
+  baseTotal: number,
+  aporte: number,
 ): DistributionEntry[] {
   const raw = rows.map((r) => ({
     row: r,
     value: mode === 'sem-vendas' ? r.buyNoSell : r.tradeWithSell,
+    newPct:
+      mode === 'sem-vendas' ? (r.afterNoSellPct ?? r.currentPct) : r.idealPct,
   }));
   const target = roundCents(raw.reduce((s, x) => s + x.value, 0));
   const entries: DistributionEntry[] = raw
-    .map(({ row, value }) => ({ row, delta: roundCents(value) }))
-    .filter((x) => x.delta !== 0)
-    .map(({ row, delta }) => {
-      const oldValue = row.asset.valueBRL ?? 0;
-      return {
-        assetId: row.asset.id,
-        name: row.asset.name,
-        ticker: row.asset.ticker,
-        delta,
-        oldValue,
-        newValue: Math.max(0, roundCents(oldValue + delta)),
-      };
-    });
-  if (entries.length > 0) {
-    const diff = roundCents(target - entries.reduce((s, e) => s + e.delta, 0));
+    .map(({ row, value, newPct }) => ({
+      assetId: row.asset.id,
+      name: row.asset.name,
+      ticker: row.asset.ticker,
+      delta: roundCents(value),
+      oldPct: row.currentPct,
+      newPct: roundPct(Math.max(0, newPct)),
+      estimatedOld: roundCents(row.currentValue),
+      estimatedNew: roundCents(row.currentValue + value),
+    }))
+    .filter((e) => e.delta !== 0 || Math.abs(e.newPct - e.oldPct) > 1e-6);
+  const withDelta = entries.filter((e) => e.delta !== 0);
+  if (withDelta.length > 0) {
+    const diff = roundCents(target - withDelta.reduce((s, e) => s + e.delta, 0));
     if (diff !== 0) {
-      const biggest = entries.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
+      const biggest = withDelta.reduce((a, b) =>
+        Math.abs(b.delta) > Math.abs(a.delta) ? b : a,
+      );
       biggest.delta = roundCents(biggest.delta + diff);
-      biggest.newValue = Math.max(0, roundCents(biggest.oldValue + biggest.delta));
+      biggest.estimatedNew = roundCents(biggest.estimatedOld + biggest.delta);
+      // O % novo acompanha o delta ajustado sobre o total após o aporte.
+      if (baseTotal + aporte > EPS) {
+        biggest.newPct = roundPct(
+          Math.max(0, (biggest.estimatedNew / (baseTotal + aporte)) * 100),
+        );
+      }
     }
   }
   return entries.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
 }
 
 /**
- * Aplica a distribuição aos ativos de uma vez: soma o delta no valor em
- * R$ de cada ativo da lista (quem não está na lista não muda). Não cria
- * histórico — quem chama guarda a carteira anterior para o DESFAZER.
+ * Aplica a distribuição aos ativos de uma vez: o % atual de cada ativo
+ * da lista vira o % de "como ficaria". Não cria histórico — quem chama
+ * guarda a carteira anterior para o DESFAZER.
  */
 export function applyDistribution(assets: Asset[], entries: DistributionEntry[]): Asset[] {
   const byId = new Map(entries.map((e) => [e.assetId, e]));
   return assets.map((asset) => {
     const entry = byId.get(asset.id);
     if (!entry) return asset;
-    return { ...asset, valueBRL: entry.newValue };
+    return { ...asset, currentPct: entry.newPct };
   });
 }
 
@@ -89,65 +112,28 @@ export interface RegisterCheck {
   entries: DistributionEntry[];
 }
 
-export interface RegisterBase {
-  /** Base do momento (lib/moment.ts); null = total desconhecido agora. */
-  baseTotal: number | null;
-  /** Total só para visualizar digitado nesta sessão (nunca salvo). */
-  viewTotal: number | null;
-}
-
 /**
- * Dá para registrar? Registrar é só um atalho para aplicar a
- * distribuição do momento nos valores salvos — não transforma a soma
- * salva em patrimônio oficial nem promete acompanhamento: no mês
- * seguinte, confira a posição de novo antes de calcular.
- *
- * - Sem nenhum valor em R$ (carteira só em %), somar o aporte só nos
- *   compradores inventaria valores — o registro pede os valores antes
- *   (digitar em Ativos ou colar a posição). O total só para visualizar
- *   NÃO substitui os valores: ele é efêmero e não vira valor de ativo.
- * - Sem vendas, o delta é o rateio do aporte e não depende do total:
- *   registra mesmo sem base do momento.
- * - Com vendas, o delta foi calculado sobre a base do momento: sem base
- *   (total não informado nem soma conferida) não registra chute; e se o
- *   total de visualização difere da soma salva, somar deltas de outra
- *   escala nos valores salvos desalinharia tudo — pede atualizar a
- *   posição ou limpar o campo de visualização.
+ * Dá para registrar? Registrar transforma os % atuais nos % de depois
+ * da distribuição — e % depois depende do total (diluição): sem o
+ * valor total agora (opcional), não há % novo honesto para guardar,
+ * então pede o total em vez de chutar. Com o total, registra nos dois
+ * modos; o total em si continua efêmero e não é guardado.
  */
 export function checkRegister(
   rows: AssetCalc[],
-  savedSum: number,
   aporte: number,
   mode: DistributionMode,
-  base: RegisterBase = { baseTotal: savedSum, viewTotal: null },
+  baseTotal: number | null,
 ): RegisterCheck {
-  const entries = planDistribution(rows, mode);
-  if (savedSum <= EPS) {
+  if (baseTotal == null || baseTotal <= EPS) {
     return {
       ok: false,
       reason:
-        'Informe o valor em R$ dos ativos antes de registrar (em Ativos, dá para colar a posição da corretora). O total só para visualizar não vira valor dos ativos — sem valores, não dá para somar o aporte em cada um.',
-      entries,
+        'Para registrar, informe o valor total agora (opcional, só para visualizar): é ele que diz como os % atuais ficam depois do aporte. Sem total, a distribuição acima continua válida para executar na corretora — depois é só atualizar os % atuais em Ativos.',
+      entries: [],
     };
   }
-  if (mode === 'com-vendas') {
-    if (base.baseTotal == null || base.baseTotal <= EPS) {
-      return {
-        ok: false,
-        reason:
-          'Para registrar com vendas, informe o valor total agora (só para visualizar) ou confira a posição salva nesta sessão — sem uma base do momento, a conta usaria um total velho.',
-        entries,
-      };
-    }
-    if (base.viewTotal != null && Math.abs(base.viewTotal - savedSum) > 0.01) {
-      return {
-        ok: false,
-        reason:
-          'O total só para visualizar difere da soma dos valores salvos: registrar com vendas somaria valores de outra escala nos ativos. Atualize a posição em Ativos (colar da corretora) ou limpe o campo de visualização para registrar.',
-        entries,
-      };
-    }
-  }
+  const entries = planDistribution(rows, mode, baseTotal, aporte);
   if (entries.length === 0) {
     return {
       ok: false,
@@ -167,7 +153,7 @@ export type ResolveCard =
   | { kind: 'impossivel'; offenders: string[] }
   // Passou da tolerância, mas sem base do momento não há valor em R$
   // honesto para mostrar: o cartão pede o total agora / conferir a
-  // posição em vez de calcular sobre a soma salva velha.
+  // posição em vez de calcular sobre a total velho.
   | { kind: 'sem-base'; offenders: string[] };
 
 /**

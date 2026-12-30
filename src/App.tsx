@@ -62,7 +62,7 @@ export default function App() {
     window.history.replaceState(null, '', `#${next}`);
   }, []);
   const [toast, setToast] = useState<string | null>(null);
-  // DESFAZER da última ação que mexeu nos valores (registrar aporte, colar
+  // DESFAZER da última ação que mexeu nos % atuais (registrar aporte, colar
   // posição): só em memória, sem histórico/snapshot salvo. Fica visível em
   // qualquer tela até ser usado ou dispensado.
   const [undo, setUndo] = useState<{
@@ -89,26 +89,24 @@ export default function App() {
     return () => media.removeEventListener('change', apply);
   }, [state.theme]);
 
-  // Base do momento (v2.3): só memória da sessão, nunca salva. Ao
-  // reabrir, o total de visualização volta vazio e a soma salva volta a
-  // ser só referência a conferir — nada de confiar em total velho.
+  // Valor total agora (opcional): só memória da sessão, nunca salvo.
+  // Ao reabrir, volta vazio — é foto do momento, não patrimônio.
   const [viewTotal, setViewTotal] = useState<number | null>(null);
-  const [baseConfirmed, setBaseConfirmed] = useState(false);
   const [freshnessDismissed, setFreshnessDismissed] = useState(false);
 
   const update = useCallback<SectionProps['update']>(
     (patch) => {
       const next = typeof patch === 'function' ? patch(state) : { ...state, ...patch };
-      // Mexeu na POSIÇÃO nesta sessão (colar posição, editar valor/%,
-      // registrar aporte, importar): a soma salva pode ser a base desta
-      // sessão. Editar só meta/grupo/setor não confirma posição nenhuma.
+      // Mexeu nos % atuais nesta sessão (editar %, colar posição,
+      // registrar aporte, importar): o aviso de conferir dispensa.
+      // Editar só meta/grupo/setor não mexe na posição.
       const posicaoMexida =
         next.assets.length !== state.assets.length ||
         next.assets.some((a, i) => {
           const antes = state.assets[i];
-          return !antes || antes.id !== a.id || antes.valueBRL !== a.valueBRL || antes.currentPct !== a.currentPct;
+          return !antes || antes.id !== a.id || antes.currentPct !== a.currentPct;
         });
-      if (posicaoMexida) setBaseConfirmed(true);
+      if (posicaoMexida) setFreshnessDismissed(true);
       setState(next);
     },
     [state],
@@ -120,10 +118,9 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4000);
   }, []);
 
-  // Sem patrimônio oficial guardado: a base das contas em R$ é a do
-  // momento (total só para visualizar ou soma salva conferida nesta
-  // sessão); sem base, o cálculo em % segue exato e a tela pede o total.
-  const base = momentBase(state.assets, viewTotal, baseConfirmed);
+  // Sem patrimônio guardado: estimativa em R$ usa o total opcional do
+  // momento; sem ele, o cálculo em % segue exato.
+  const base = momentBase(viewTotal);
   const aporte = state.aporte ?? 0;
   const calc = useMemo(
     () => calcPortfolio(state.assets, baseForCalc(base), aporte, state.tolerances),
@@ -141,7 +138,6 @@ export default function App() {
     base,
     viewTotal,
     setViewTotal,
-    confirmSavedSum: () => setBaseConfirmed(true),
     freshnessDismissed,
     dismissFreshness: () => setFreshnessDismissed(true),
     aporte,

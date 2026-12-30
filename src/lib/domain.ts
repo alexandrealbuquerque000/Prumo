@@ -44,27 +44,18 @@ export function classificationOf(group: Group): Classification {
   return GROUP_CLASSIFICATION[group];
 }
 
-/** Soma dos valores em R$ informados nos ativos. */
-export function sumValues(assets: Asset[]): number {
-  return assets.reduce((s, a) => s + (a.valueBRL ?? 0), 0);
+// Não existe patrimônio guardado nem valor em moeda por ativo (v2.4):
+// a posição é o % atual de cada ativo, fonte única. Dinheiro por ativo
+// é estimativa do momento: total opcional (lib/moment.ts) × % atual.
+
+/** % atual do ativo (o que o usuário edita e o que persiste). */
+export function currentPctOf(asset: Asset): number {
+  return asset.currentPct ?? 0;
 }
 
-// Não existe patrimônio oficial guardado (v2.3): a soma dos valores
-// salvos (sumValues) é só uma referência que envelhece com o mercado.
-// A base das contas em R$ é a "base do momento" (lib/moment.ts): total
-// digitado só para visualizar ou soma salva conferida nesta sessão.
-
-/**
- * % atual efetivo de um ativo. Se algum ativo tem valor em R$, o % de
- * todos vem dos valores (valor ÷ soma dos valores; quem não tem valor
- * informado conta 0% — misturar valor e % digitado quebraria a soma).
- * Sem nenhum valor (carteira só em %, como na planilha), vale o %
- * digitado à mão de cada ativo.
- */
-export function currentPctOf(asset: Asset, assets: Asset[]): number {
-  const soma = sumValues(assets);
-  if (soma > 0) return ((asset.valueBRL ?? 0) / soma) * 100;
-  return asset.currentPct ?? 0;
+/** Valor estimado de um ativo: total do momento × % atual. */
+export function estimatedValue(total: number, currentPct: number): number {
+  return (total * currentPct) / 100;
 }
 
 export interface AssetCalc {
@@ -80,10 +71,18 @@ export interface AssetCalc {
   buyNoSell: number;
   /** R$ no modo com vendas; negativo = vender. */
   tradeWithSell: number;
-  /** Valor estimado em R$ sobre a base do momento (base × % atual). */
+  /** Valor estimado agora: total opcional × % atual (0 sem total). */
   currentValue: number;
-  /** Valor-alvo em R$ nesta conta do momento: (base+A) × % ideal. */
+  /** Valor-alvo nesta conta do momento: (total+A) × % ideal. */
   targetValue: number;
+  /** Como ficaria sem vendas: estimado + compra do rateio. */
+  afterNoSellValue: number;
+  /** % após o aporte sem vendas; null sem total (não dá para saber). */
+  afterNoSellPct: number | null;
+  /** Como ficaria com vendas: o valor-alvo (total+A) × % ideal. */
+  afterWithSellValue: number;
+  /** % após com vendas = % ideal; null sem total nem aporte. */
+  afterWithSellPct: number | null;
 }
 
 /** Razão atual/ideal tratando ideal 0 sem mascarar posição existente. */
@@ -125,7 +124,7 @@ export function calcPortfolio(
   aporte: number,
   tolerances: Tolerances,
 ): PortfolioCalc {
-  const currents = assets.map((a) => currentPctOf(a, assets));
+  const currents = assets.map((a) => currentPctOf(a));
   const deficits = assets.map((a, i) => Math.max(a.idealPct - currents[i], 0));
   const sumDeficits = deficits.reduce((s, d) => s + d, 0);
 
@@ -145,8 +144,15 @@ export function calcPortfolio(
       status: statusOf(currentPct, idealPct, tolerances.asset),
       buyNoSell,
       tradeWithSell,
-      currentValue: (baseTotal * currentPct) / 100,
+      currentValue: estimatedValue(baseTotal, currentPct),
       targetValue: ((baseTotal + aporte) * idealPct) / 100,
+      afterNoSellValue: estimatedValue(baseTotal, currentPct) + buyNoSell,
+      afterNoSellPct:
+        baseTotal > EPS
+          ? ((estimatedValue(baseTotal, currentPct) + buyNoSell) / (baseTotal + aporte)) * 100
+          : null,
+      afterWithSellValue: ((baseTotal + aporte) * idealPct) / 100,
+      afterWithSellPct: baseTotal + aporte > EPS ? idealPct : null,
     };
   });
 
@@ -273,11 +279,14 @@ export function aporteToAlignNoSell(rows: AssetCalc[], baseTotal: number): numbe
   return needed;
 }
 
-/** % do ativo depois do aporte distribuído sem vendas (projeção imediata). */
+/**
+ * % do ativo depois do aporte distribuído sem vendas (projeção
+ * imediata). Sem total do momento não há % após honesto: devolve o
+ * % atual (quem exibe deve preferir row.afterNoSellPct, que é null).
+ */
 export function postAportePct(row: AssetCalc, baseTotal: number, aporte: number): number {
-  const total = baseTotal + aporte;
-  if (total <= EPS) return row.currentPct;
-  return ((row.currentValue + row.buyNoSell) / total) * 100;
+  if (baseTotal <= EPS) return row.currentPct;
+  return ((row.currentValue + row.buyNoSell) / (baseTotal + aporte)) * 100;
 }
 
 /** Totais RF/RV de um plano (soma dos grupos de cada classificação). */
@@ -321,7 +330,7 @@ export function applyPlanToAssets(plan: Plan, assets: Asset[]): PlanApplication 
     }
     let weights = members.map((m) => Math.max(m.idealPct, 0));
     if (weights.reduce((s, w) => s + w, 0) <= EPS) {
-      weights = members.map((m) => Math.max(currentPctOf(m, assets), 0));
+      weights = members.map((m) => Math.max(currentPctOf(m), 0));
     }
     const totalWeight = weights.reduce((s, w) => s + w, 0);
     members.forEach((m, i) => {
@@ -392,7 +401,7 @@ export function simulate(input: SimulationInput, assets: Asset[]): SimulationRes
   // Projeção da alocação: valores por ativo crescem à mesma taxa e cada
   // aporte é rateado sem vendas pelos déficits do momento.
   const values = new Map<string, number>(
-    assets.map((a) => [a.id, (startingTotal * currentPctOf(a, assets)) / 100]),
+    assets.map((a) => [a.id, estimatedValue(startingTotal, currentPctOf(a))]),
   );
   for (let m = 1; m <= months; m++) {
     const total = [...values.values()].reduce((s, v) => s + v, 0);

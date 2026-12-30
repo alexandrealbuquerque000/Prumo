@@ -1,9 +1,11 @@
-// Testes de registrar aporte feito (+ desfazer pela carteira
-// anterior), cartão "aporte que resolve" e parser da posição colada.
+// Testes de registrar aporte feito (atualiza % atuais, + desfazer pela
+// carteira anterior), cartão "aporte que resolve" e colar posição
+// convertendo valores em % atual (v2.4: nenhum dinheiro por ativo é
+// guardado).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Asset } from '../types';
-import { calcPortfolio, sumValues } from './domain';
+import { calcPortfolio } from './domain';
 import {
   applyDistribution,
   checkRegister,
@@ -20,110 +22,118 @@ function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
     group: 'Pós-fixada',
     sector: 'CDB',
     currency: 'BRL',
-    valueBRL: null,
     currentPct: null,
     idealPct: 0,
     ...partial,
   };
 }
 
-// Carteira simples: R$ 10.000, A acima da meta (60% × 50%), B abaixo.
+// A acima da meta (60% × 50%), B abaixo (40% × 50%).
 const carteira = (): Asset[] => [
-  asset({ id: 'a', name: 'Ativo A', ticker: 'AAAA3', group: 'Ações', sector: 'Bancário', valueBRL: 6000, idealPct: 50 }),
-  asset({ id: 'b', name: 'Ativo B', valueBRL: 4000, idealPct: 50 }),
+  asset({ id: 'a', name: 'Ativo A', ticker: 'AAAA3', group: 'Ações', sector: 'Bancário', currentPct: 60, idealPct: 50 }),
+  asset({ id: 'b', name: 'Ativo B', currentPct: 40, idealPct: 50 }),
 ];
 
-test('registrar aporte sem vendas: aplica aos valores e soma fecha o aporte', () => {
+test('registrar aporte sem vendas: % atuais viram os de depois (com diluição)', () => {
   const assets = carteira();
-  const calc = calcPortfolio(assets, sumValues(assets), 2000, TOL);
-  const check = checkRegister(calc.rows, sumValues(assets), 2000, 'sem-vendas');
+  // Total agora 10.000 + aporte 2.000: B compra 2.000 (4.000→6.000);
+  // A não compra e é diluído (6.000 de 12.000). Ambos terminam 50%.
+  const calc = calcPortfolio(assets, 10000, 2000, TOL);
+  const check = checkRegister(calc.rows, 2000, 'sem-vendas', 10000);
   assert.equal(check.ok, true);
-  // Só B está abaixo da meta: recebe os R$ 2.000 inteiros.
-  assert.deepEqual(
-    check.entries.map((e) => [e.assetId, e.delta, e.oldValue, e.newValue]),
-    [['b', 2000, 4000, 6000]],
-  );
+  const byId = new Map(check.entries.map((e) => [e.assetId, e]));
+  assert.equal(byId.get('b')!.delta, 2000);
+  assert.equal(byId.get('b')!.estimatedOld, 4000);
+  assert.equal(byId.get('b')!.estimatedNew, 6000);
+  assert.equal(byId.get('a')!.delta, 0); // diluído: entra na prévia mesmo sem comprar
   const depois = applyDistribution(assets, check.entries);
-  assert.equal(sumValues(depois), 12000);
-  assert.equal(depois.find((a) => a.id === 'a')!.valueBRL, 6000); // intacto
-  // Desfazer = restaurar a carteira anterior (guardada em memória pela tela).
-  assert.equal(sumValues(assets), 10000);
-  assert.equal(assets.find((a) => a.id === 'b')!.valueBRL, 4000);
+  assert.equal(depois.find((a) => a.id === 'a')!.currentPct, 50);
+  assert.equal(depois.find((a) => a.id === 'b')!.currentPct, 50);
+  assert.equal(depois.reduce((s, a) => s + (a.currentPct ?? 0), 0), 100);
+  // Nenhum dinheiro por ativo gravado; desfazer = carteira anterior.
+  assert.equal('valueBRL' in depois[0], false);
+  assert.equal(assets.find((a) => a.id === 'b')!.currentPct, 40);
 });
 
-test('registrar com vendas: compra e venda levam ao ideal, sem valor negativo', () => {
+test('registrar com vendas: % atuais viram as metas, soma coerente', () => {
   const assets = carteira();
-  const calc = calcPortfolio(assets, sumValues(assets), 0, TOL);
-  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas');
+  const calc = calcPortfolio(assets, 10000, 0, TOL);
+  const check = checkRegister(calc.rows, 0, 'com-vendas', 10000);
   assert.equal(check.ok, true);
   const depois = applyDistribution(assets, check.entries);
-  assert.equal(depois.find((a) => a.id === 'a')!.valueBRL, 5000);
-  assert.equal(depois.find((a) => a.id === 'b')!.valueBRL, 5000);
-  assert.equal(sumValues(depois), 10000);
+  assert.equal(depois.find((a) => a.id === 'a')!.currentPct, 50);
+  assert.equal(depois.find((a) => a.id === 'b')!.currentPct, 50);
+  const deltas = check.entries.reduce((s, e) => s + e.delta, 0);
+  assert.equal(deltas, 0); // compras e vendas se anulam sem aporte
 });
 
-test('registrar: centavos fecham exatos mesmo com rateio quebrado', () => {
+test('registrar sem total opcional é recusado com motivo (nos dois modos)', () => {
+  const assets = carteira();
+  for (const mode of ['sem-vendas', 'com-vendas'] as const) {
+    const calc = calcPortfolio(assets, 0, 2000, TOL);
+    const check = checkRegister(calc.rows, 2000, mode, null);
+    assert.equal(check.ok, false);
+    assert.match(check.reason!, /valor total agora/);
+  }
+  // A distribuição em si continua calculável sem total (só não registra).
+  const calc = calcPortfolio(assets, 0, 2000, TOL);
+  assert.equal(calc.rows[1].buyNoSell, 2000);
+});
+
+test('registrar: centavos do rateio fecham exatos mesmo quebrado', () => {
   const assets = [
-    asset({ id: 'a', name: 'A', valueBRL: 100, idealPct: 33.33 }),
-    asset({ id: 'b', name: 'B', valueBRL: 100, idealPct: 33.33 }),
-    asset({ id: 'c', name: 'C', valueBRL: 100, idealPct: 33.34 }),
+    asset({ id: 'a', name: 'A', currentPct: 33.33, idealPct: 33.33 }),
+    asset({ id: 'b', name: 'B', currentPct: 33.33, idealPct: 33.33 }),
+    asset({ id: 'c', name: 'C', currentPct: 33.34, idealPct: 33.34 }),
   ];
-  const calc = calcPortfolio(assets, 300, 100, TOL);
-  const entries = planDistribution(calc.rows, 'sem-vendas');
+  // Força déficit igual nos três mexendo nas metas:
+  const comDeficit = assets.map((a) => ({ ...a, currentPct: 0, idealPct: 33.33 }));
+  const calc = calcPortfolio(comDeficit, 300, 100, TOL);
+  const entries = planDistribution(calc.rows, 'sem-vendas', 300, 100);
   const soma = entries.reduce((s, e) => s + e.delta, 0);
   assert.ok(Math.abs(soma - 100) < 1e-9, `soma ${soma}`);
   for (const e of entries) assert.equal(Math.round(e.delta * 100) / 100, e.delta);
 });
 
-test('registrar sem valores em R$ é recusado com motivo (carteira só em %)', () => {
-  const assets = [
-    asset({ id: 'a', name: 'A', currentPct: 60, idealPct: 50 }),
-    asset({ id: 'b', name: 'B', currentPct: 40, idealPct: 50 }),
-  ];
-  const calc = calcPortfolio(assets, 0, 2000, TOL);
-  const check = checkRegister(calc.rows, 0, 2000, 'sem-vendas');
-  assert.equal(check.ok, false);
-  assert.match(check.reason!, /valor em R\$/);
-});
-
 test('cartão aporte que resolve: só quando algo passa da tolerância', () => {
-  // A em 60% × meta 50% = checagem 1,2 < tolerância 1,5 → sem cartão.
-  const ok = carteira();
+  const ok = carteira(); // 60/50 = 1,2 < 1,5
   assert.equal(resolveAporteCard(calcPortfolio(ok, 10000, 0, TOL).rows, 10000).kind, 'none');
 
-  // A em 80% × 50% = 1,6 > 1,5 → cartão com o aporte que dilui até a meta:
-  // P·(atual/ideal − 1) = 10000·(80/50 − 1) = 6.000.
   const fora = [
-    asset({ id: 'a', name: 'Ativo A', valueBRL: 8000, idealPct: 50 }),
-    asset({ id: 'b', name: 'Ativo B', valueBRL: 2000, idealPct: 50 }),
+    asset({ id: 'a', name: 'Ativo A', currentPct: 80, idealPct: 50 }),
+    asset({ id: 'b', name: 'Ativo B', currentPct: 20, idealPct: 50 }),
   ];
   const card = resolveAporteCard(calcPortfolio(fora, 10000, 0, TOL).rows, 10000);
   assert.equal(card.kind, 'aporte');
   if (card.kind === 'aporte') {
-    assert.equal(card.amount, 6000);
+    assert.equal(card.amount, 6000); // 10000·(80/50 − 1)
     assert.deepEqual(card.offenders, ['Ativo A']);
   }
 
-  // Fora do plano (meta 0 com posição): aporte não resolve.
   const legado = [
-    asset({ id: 'a', name: 'Legado', valueBRL: 1000, idealPct: 0 }),
-    asset({ id: 'b', name: 'Ativo B', valueBRL: 9000, idealPct: 100 }),
+    asset({ id: 'a', name: 'Legado', currentPct: 10, idealPct: 0 }),
+    asset({ id: 'b', name: 'Ativo B', currentPct: 90, idealPct: 100 }),
   ];
   const impossivel = resolveAporteCard(calcPortfolio(legado, 10000, 0, TOL).rows, 10000);
   assert.equal(impossivel.kind, 'impossivel');
   if (impossivel.kind === 'impossivel') assert.deepEqual(impossivel.offenders, ['Legado']);
+
+  // Sem total opcional, o cartão pede o total em vez de inventar valor.
+  const semBase = resolveAporteCard(calcPortfolio(fora, 0, 0, TOL).rows, null);
+  assert.equal(semBase.kind, 'sem-base');
+  if (semBase.kind === 'sem-base') assert.deepEqual(semBase.offenders, ['Ativo A']);
 });
 
-// --- Colar posição da corretora ---
+// --- Colar posição da corretora (converte para % atual) ---
 
 const posicaoAssets = (): Asset[] => [
-  asset({ id: 'bbas', name: 'Banco do Brasil', ticker: 'BBAS3', group: 'Ações', sector: 'Bancário', valueBRL: 2000, idealPct: 7 }),
-  asset({ id: 'ipca', name: 'Tesouro IPCA+ 2029', group: 'Inflação', sector: 'Títulos públicos', valueBRL: 40000, idealPct: 45 }),
-  asset({ id: 'selic', name: 'Tesouro Selic', sector: 'Títulos públicos', valueBRL: null, idealPct: 0 }),
-  asset({ id: 'cdb', name: 'CDB Banco Inter', valueBRL: 25000, idealPct: 25 }),
-  asset({ id: 'btc', name: 'Bitcoin', ticker: 'BTC/BRL', group: 'Criptomoedas', sector: 'DeFi', valueBRL: 900, idealPct: 0.9 }),
-  asset({ id: 'bnd', name: 'Vanguard Total Bond Market', ticker: 'BND', group: 'ETFs', sector: 'Multimercado', currency: 'USD', valueBRL: null, idealPct: 0 }),
-  asset({ id: 'bndw', name: 'Vanguard Total World Bond', ticker: 'BNDW', group: 'ETFs', sector: 'Multimercado', currency: 'USD', valueBRL: 3000, idealPct: 3 }),
+  asset({ id: 'bbas', name: 'Banco do Brasil', ticker: 'BBAS3', group: 'Ações', sector: 'Bancário', currentPct: 2, idealPct: 7 }),
+  asset({ id: 'ipca', name: 'Tesouro IPCA+ 2029', group: 'Inflação', sector: 'Títulos públicos', currentPct: 40, idealPct: 45 }),
+  asset({ id: 'selic', name: 'Tesouro Selic', sector: 'Títulos públicos', currentPct: 0, idealPct: 0 }),
+  asset({ id: 'cdb', name: 'CDB Banco Inter', currentPct: 25, idealPct: 25 }),
+  asset({ id: 'btc', name: 'Bitcoin', ticker: 'BTC/BRL', group: 'Criptomoedas', sector: 'DeFi', currentPct: 0.9, idealPct: 0.9 }),
+  asset({ id: 'bnd', name: 'Vanguard Total Bond Market', ticker: 'BND', group: 'ETFs', sector: 'Multimercado', currency: 'USD', currentPct: 0, idealPct: 0 }),
+  asset({ id: 'bndw', name: 'Vanguard Total World Bond', ticker: 'BNDW', group: 'ETFs', sector: 'Multimercado', currency: 'USD', currentPct: 3, idealPct: 3 }),
 ];
 
 test('parser: formatos brasileiros de valor', () => {
@@ -136,7 +146,22 @@ test('parser: formatos brasileiros de valor', () => {
   assert.equal(parseMoneyToken('500'), 500);
 });
 
-test('colar posição: casa por ticker/nome, separadores variados, prévia antigo → novo', () => {
+test('colar posição completa: valores viram % atual somando 100', () => {
+  const assets = [
+    asset({ id: 'a', name: 'Ativo A', ticker: 'AAAA3', currentPct: 10, idealPct: 50 }),
+    asset({ id: 'b', name: 'Ativo B', currentPct: 90, idealPct: 50 }),
+  ];
+  const parsed = parsePastedPosition('AAAA3; R$ 7.500,00\nAtivo B 2.500,00', assets);
+  assert.equal(parsed.complete, true);
+  assert.equal(parsed.pastedSum, 10000);
+  assert.equal(parsed.denominator, 10000);
+  const depois = applyPastedPosition(assets, parsed.matches);
+  assert.equal(depois.find((a) => a.id === 'a')!.currentPct, 75);
+  assert.equal(depois.find((a) => a.id === 'b')!.currentPct, 25);
+  assert.equal('valueBRL' in depois[0], false);
+});
+
+test('colar posição parcial: usa o total opcional como denominador', () => {
   const texto = [
     'Ativo;Quantidade;Valor', // cabeçalho ignorado
     'BBAS3;100;R$ 2.550,00',
@@ -146,21 +171,30 @@ test('colar posição: casa por ticker/nome, separadores variados, prévia antig
     'BNDW 3.100,00 3,1%', // % no fim não é o valor; BNDW não casa com BND
     'Total;R$ 77.874,95',
   ].join('\n');
-  const { matches, unmatched } = parsePastedPosition(texto, posicaoAssets());
-  const byId = new Map(matches.map((m) => [m.asset.id, m]));
-  assert.equal(byId.get('bbas')!.newValue, 2550);
-  assert.equal(byId.get('bbas')!.oldValue, 2000);
-  assert.equal(byId.get('ipca')!.newValue, 45123.45);
-  assert.equal(byId.get('cdb')!.newValue, 25100.5);
-  assert.equal(byId.get('btc')!.newValue, 1000);
-  assert.equal(byId.get('bndw')!.newValue, 3100);
+  const parsed = parsePastedPosition(texto, posicaoAssets(), 100000);
+  assert.equal(parsed.complete, false); // Selic e BND ficaram de fora
+  assert.equal(parsed.denominator, 100000);
+  const byId = new Map(parsed.matches.map((m) => [m.asset.id, m]));
+  assert.equal(byId.get('bbas')!.pastedValue, 2550);
+  assert.equal(byId.get('bbas')!.oldPct, 2);
+  assert.equal(byId.get('bbas')!.newPct, 2.55); // 2.550 ÷ 100.000
+  assert.equal(byId.get('ipca')!.newPct, 45.12345);
   assert.equal(byId.has('bnd'), false);
-  assert.equal(unmatched.length, 1);
-  assert.match(unmatched[0].reason, /total/);
+  assert.equal(parsed.unmatched.length, 1);
+  assert.match(parsed.unmatched[0].reason, /total/);
 
-  const depois = applyPastedPosition(posicaoAssets(), matches);
-  assert.equal(depois.find((a) => a.id === 'bbas')!.valueBRL, 2550);
-  assert.equal(depois.find((a) => a.id === 'selic')!.valueBRL, null); // não colado: intacto
+  const depois = applyPastedPosition(posicaoAssets(), parsed.matches);
+  assert.equal(depois.find((a) => a.id === 'bbas')!.currentPct, 2.55);
+  assert.equal(depois.find((a) => a.id === 'selic')!.currentPct, 0); // não colado: intacto
+});
+
+test('colar posição parcial sem total: % novo null, nada é aplicado', () => {
+  const parsed = parsePastedPosition('BBAS3 2.550,00', posicaoAssets());
+  assert.equal(parsed.complete, false);
+  assert.equal(parsed.denominator, null);
+  assert.equal(parsed.matches[0].newPct, null);
+  const depois = applyPastedPosition(posicaoAssets(), parsed.matches);
+  assert.equal(depois.find((a) => a.id === 'bbas')!.currentPct, 2); // intacto
 });
 
 test('colar posição: acentos/caixa, nome dentro da linha e lotes somados', () => {
@@ -169,12 +203,12 @@ test('colar posição: acentos/caixa, nome dentro da linha e lotes somados', () 
     'bbas3 500,00', // segundo lote do mesmo ativo: soma
     'Tesouro Selic 2027 10.000,00', // nome do ativo dentro da linha
   ].join('\n');
-  const { matches, unmatched } = parsePastedPosition(texto, posicaoAssets());
+  const { matches, unmatched } = parsePastedPosition(texto, posicaoAssets(), 100000);
   assert.equal(unmatched.length, 0, JSON.stringify(unmatched));
   const bbas = matches.find((m) => m.asset.id === 'bbas')!;
-  assert.equal(bbas.newValue, 1500);
+  assert.equal(bbas.pastedValue, 1500);
   assert.equal(bbas.lines, 2);
-  assert.equal(matches.find((m) => m.asset.id === 'selic')!.newValue, 10000);
+  assert.equal(matches.find((m) => m.asset.id === 'selic')!.pastedValue, 10000);
 });
 
 test('colar posição: ambíguo e desconhecido vão para não reconhecidos, sem chutar', () => {
@@ -191,76 +225,4 @@ test('colar posição: ambíguo e desconhecido vão para não reconhecidos, sem 
   assert.match(unmatched[1].reason, /não cadastrado/);
   assert.match(unmatched[2].reason, /sem valor/);
   assert.match(unmatched[3].reason, /negativo/);
-});
-
-// --- v2.3: registrar/cartão com a base do momento ---
-
-test('registrar sem vendas não precisa de base do momento (delta = rateio do aporte)', () => {
-  const assets = carteira();
-  const calc = calcPortfolio(assets, 0, 2000, TOL); // sem base: total desconhecido
-  const check = checkRegister(calc.rows, sumValues(assets), 2000, 'sem-vendas', {
-    baseTotal: null,
-    viewTotal: null,
-  });
-  assert.equal(check.ok, true);
-  assert.deepEqual(check.entries.map((e) => [e.assetId, e.delta]), [['b', 2000]]);
-});
-
-test('registrar com vendas sem base do momento é recusado (nada de total velho)', () => {
-  const assets = carteira();
-  const calc = calcPortfolio(assets, 0, 0, TOL);
-  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas', {
-    baseTotal: null,
-    viewTotal: null,
-  });
-  assert.equal(check.ok, false);
-  assert.match(check.reason!, /total agora|confira a posição/);
-});
-
-test('registrar com vendas: total de visualização diferente da soma salva é recusado', () => {
-  const assets = carteira(); // soma salva R$ 10.000
-  const calc = calcPortfolio(assets, 120000, 0, TOL); // conta na escala dos R$ 120 mil
-  const check = checkRegister(calc.rows, sumValues(assets), 0, 'com-vendas', {
-    baseTotal: 120000,
-    viewTotal: 120000,
-  });
-  assert.equal(check.ok, false);
-  assert.match(check.reason!, /difere da soma/);
-  // Total digitado igual à soma salva: registra normalmente.
-  const calcIgual = calcPortfolio(assets, 10000, 0, TOL);
-  const ok = checkRegister(calcIgual.rows, sumValues(assets), 0, 'com-vendas', {
-    baseTotal: 10000,
-    viewTotal: 10000,
-  });
-  assert.equal(ok.ok, true);
-});
-
-test('total só para visualizar não vira valor de ativo em carteira só em %', () => {
-  const assets = [
-    asset({ id: 'a', name: 'A', currentPct: 60, idealPct: 50 }),
-    asset({ id: 'b', name: 'B', currentPct: 40, idealPct: 50 }),
-  ];
-  const calc = calcPortfolio(assets, 10000, 2000, TOL);
-  const check = checkRegister(calc.rows, 0, 2000, 'sem-vendas', {
-    baseTotal: 10000,
-    viewTotal: 10000,
-  });
-  assert.equal(check.ok, false);
-  assert.match(check.reason!, /não vira valor/);
-});
-
-test('cartão sem base do momento pede o total agora em vez de inventar valor', () => {
-  const fora = [
-    asset({ id: 'a', name: 'Ativo A', valueBRL: 8000, idealPct: 50 }),
-    asset({ id: 'b', name: 'Ativo B', valueBRL: 2000, idealPct: 50 }),
-  ];
-  const card = resolveAporteCard(calcPortfolio(fora, 0, 0, TOL).rows, null);
-  assert.equal(card.kind, 'sem-base');
-  if (card.kind === 'sem-base') assert.deepEqual(card.offenders, ['Ativo A']);
-  // Fora do plano continua impossível mesmo sem base (não depende de total).
-  const legado = [
-    asset({ id: 'a', name: 'Legado', valueBRL: 1000, idealPct: 0 }),
-    asset({ id: 'b', name: 'Ativo B', valueBRL: 9000, idealPct: 100 }),
-  ];
-  assert.equal(resolveAporteCard(calcPortfolio(legado, 0, 0, TOL).rows, null).kind, 'impossivel');
 });

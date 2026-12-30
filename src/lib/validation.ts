@@ -48,7 +48,13 @@ export interface ValidationResult {
   state: AppState | null;
 }
 
-function validateAsset(raw: unknown, i: number, errors: string[]): Asset | null {
+interface ValidatedAsset {
+  asset: Asset;
+  /** Valor em R$ de formatos antigos (v1–v4); vira % na migração. */
+  legacyValueBRL: number | null;
+}
+
+function validateAsset(raw: unknown, i: number, errors: string[]): ValidatedAsset | null {
   const where = `Ativo ${i + 1}`;
   if (!isRecord(raw)) {
     errors.push(`${where}: não é um objeto.`);
@@ -79,16 +85,36 @@ function validateAsset(raw: unknown, i: number, errors: string[]): Asset | null 
   if (idealPct === null) errors.push(`${where}: % ideal fora do intervalo 0–100.`);
   if (errors.length > 0) return null;
   return {
-    id: id!,
-    name: name!.trim(),
-    ticker: (ticker ?? '').trim(),
-    group: raw.group as Group,
-    sector: sector!.trim(),
-    currency: raw.currency as Currency,
-    valueBRL: valueBRL ?? null,
-    currentPct,
-    idealPct: idealPct!,
+    asset: {
+      id: id!,
+      name: name!.trim(),
+      ticker: (ticker ?? '').trim(),
+      group: raw.group as Group,
+      sector: sector!.trim(),
+      currency: raw.currency as Currency,
+      currentPct,
+      idealPct: idealPct!,
+    },
+    legacyValueBRL: valueBRL ?? null,
   };
+}
+
+/**
+ * Migração v1–v4 → v5 (v2.4): sai o valor em moeda por ativo; a posição
+ * passa a ser só o % atual. Se havia valores antigos somando > 0, o
+ * % atual de cada ativo vira exatamente a proporção que aquele valor
+ * representava (valor ÷ soma) — a carteira efetiva não muda, só deixa
+ * de existir uma segunda fonte da verdade que anulava a % editada.
+ * Sem valores antigos, o % atual salvo fica como está. Planos,
+ * tolerâncias, tema e o resto não são tocados aqui.
+ */
+function migrateLegacyValues(validated: ValidatedAsset[]): Asset[] {
+  const soma = validated.reduce((s, v) => s + (v.legacyValueBRL ?? 0), 0);
+  if (soma <= 0) return validated.map((v) => v.asset);
+  return validated.map((v) => ({
+    ...v.asset,
+    currentPct: Math.round(((v.legacyValueBRL ?? 0) / soma) * 100 * 1e6) / 1e6,
+  }));
 }
 
 function validatePlan(raw: unknown, i: number, errors: string[]): Plan | null {
@@ -177,14 +203,17 @@ function migratePlans(plans: Plan[]): Plan[] {
 
 /**
  * Valida um objeto desconhecido como estado completo do Prumo.
- * Aceita v4 (atual, Prumo v2.2+; a v2.3 não mudou o formato salvo), v3, v2 (metas independentes por nível
- * e patrimônio manual) e v1 (nome antigo), migrando as antigas:
+ * Aceita v5 (atual, Prumo v2.4+: posição só em %), v4, v3, v2 (metas
+ * independentes por nível e patrimônio manual) e v1 (nome antigo),
+ * migrando as antigas:
+ *  - valor em R$ por ativo (v1–v4) vira % atual na mesma proporção
+ *    (migrateLegacyValues) e deixa de ser guardado;
  *  - patrimônio manual/modo, metas por nível e o histórico/snapshots
  *    (removidos na v2.2) são DESCARTADOS com segurança — mesmo se o
  *    histórico antigo vier corrompido, ele não trava a migração;
  *  - o plano embutido descontinuado sai só se estiver intacto;
- *  - carteira, planos do usuário, tolerâncias, tema e demais ajustes
- *    ficam intactos.
+ *  - carteira (na proporção efetiva), planos do usuário, tolerâncias,
+ *    tema e demais ajustes ficam intactos.
  */
 export function validateState(raw: unknown): ValidationResult {
   const errors: string[] = [];
@@ -198,11 +227,15 @@ export function validateState(raw: unknown): ValidationResult {
       : raw;
 
   const version =
-    root.version === 1 || root.version === 2 || root.version === 3 || root.version === 4
+    root.version === 1 ||
+    root.version === 2 ||
+    root.version === 3 ||
+    root.version === 4 ||
+    root.version === 5
       ? root.version
       : 0;
   if (version === 0) {
-    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2, 3 ou 4).`);
+    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2, 3, 4 ou 5).`);
   }
   if (!Array.isArray(root.assets) || root.assets.length > MAX_ASSETS) {
     errors.push('Lista de ativos ausente ou grande demais.');
@@ -215,12 +248,13 @@ export function validateState(raw: unknown): ValidationResult {
   const assetsRaw = Array.isArray(root.assets) ? root.assets : [];
   const plansRaw = Array.isArray(root.plans) ? root.plans : [];
 
-  const assets: Asset[] = [];
+  const validatedAssets: ValidatedAsset[] = [];
   assetsRaw.forEach((a, i) => {
     const before = errors.length;
-    const asset = validateAsset(a, i, errors);
-    if (asset && errors.length === before) assets.push(asset);
+    const validated = validateAsset(a, i, errors);
+    if (validated && errors.length === before) validatedAssets.push(validated);
   });
+  const assets = migrateLegacyValues(validatedAssets);
   const seenIds = new Set<string>();
   for (const a of assets) {
     if (seenIds.has(a.id)) errors.push(`Id de ativo duplicado: ${a.id}.`);
@@ -274,10 +308,10 @@ export function validateState(raw: unknown): ValidationResult {
   // Campos descontinuados: goals, manualPatrimony, patrimonyMode e
   // snapshots são simplesmente ignorados na migração — mesmo se
   // vierem estranhos, não quebram nem apagam a carteira. Não há
-  // patrimônio oficial guardado (v2.3: o total só para visualizar nem
-  // entra no estado) e as metas dos níveis derivam das metas dos
-  // ativos (fonte única). Um eventual campo de total de visualização
-  // num arquivo é ignorado como qualquer campo desconhecido.
+  // patrimônio guardado (o total opcional nem entra no estado) e as
+  // metas dos níveis derivam das metas dos ativos (fonte única). Um
+  // eventual campo de total de visualização num arquivo é ignorado
+  // como qualquer campo desconhecido.
   const aporte = nullableMoney(root.aporte);
   if (aporte === undefined) errors.push('Aporte inválido ou negativo.');
 
@@ -303,7 +337,7 @@ export function validateState(raw: unknown): ValidationResult {
     ok: true,
     errors: [],
     state: {
-      version: 4,
+      version: 5,
       assets,
       plans: migratedPlans,
       activePlanId,

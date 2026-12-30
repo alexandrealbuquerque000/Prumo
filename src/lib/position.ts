@@ -1,20 +1,30 @@
-// Colar posição da corretora (v2.2): lê texto/CSV colado pelo usuário,
-// reconhece "ativo + valor" nos formatos brasileiros e casa com os
-// ativos cadastrados (nome/ticker, tolerante a caixa e acentos).
+// Colar posição da corretora: lê texto/CSV colado pelo usuário,
+// reconhece "ativo + valor" nos formatos brasileiros, casa com os
+// ativos cadastrados (nome/ticker, tolerante a caixa e acentos) e
+// CONVERTE os valores colados em % atual (v2.4 — não se guarda valor
+// em moeda por ativo; o valor colado só serve para achar a proporção).
 //
 // Tudo acontece no navegador: nenhuma rede, nenhum envio — o texto colado
 // nem sai desta função. Nada é aplicado aqui: o resultado é uma prévia
 // (valor antigo → novo + linhas não reconhecidas) para a tela confirmar.
 
 import { Asset } from '../types';
-import { roundCents } from './operations';
+import { roundCents, roundPct } from './operations';
 
 export interface PositionMatch {
   asset: Asset;
-  /** Valor atual cadastrado (null = ainda sem valor em R$). */
-  oldValue: number | null;
+  /** % atual cadastrado antes de colar. */
+  oldPct: number;
   /** Valor colado (somado, se o ativo apareceu em mais de uma linha). */
-  newValue: number;
+  pastedValue: number;
+  /**
+   * % atual novo = valor colado ÷ denominador (soma colada, se a
+   * posição colada cobre todos os ativos; ou o valor total agora
+   * opcional, se é parcial). null = sem denominador honesto: colagem
+   * parcial sem total informado — a tela pede o total ou a posição
+   * completa em vez de inventar proporção.
+   */
+  newPct: number | null;
   /** Quantas linhas coladas foram somadas neste ativo. */
   lines: number;
 }
@@ -27,6 +37,12 @@ export interface PositionUnmatched {
 export interface ParsedPosition {
   matches: PositionMatch[];
   unmatched: PositionUnmatched[];
+  /** Soma dos valores colados que casaram. */
+  pastedSum: number;
+  /** A colagem cobre todos os ativos cadastrados? */
+  complete: boolean;
+  /** Denominador da conversão para % (null = falta total/posição completa). */
+  denominator: number | null;
 }
 
 /** Minúsculas, sem acentos e só com letras/números/espaço (p/ comparar). */
@@ -143,12 +159,18 @@ function matchAsset(
 const HEADER_WORDS = ['ativo', 'produto', 'nome', 'papel', 'valor', 'saldo', 'posicao', 'quantidade'];
 
 /**
- * Lê o texto colado inteiro e devolve a prévia: casamentos (valor antigo
- * → novo; linhas repetidas do mesmo ativo são somadas, como lotes da
- * corretora) e linhas não reconhecidas com o motivo. Cabeçalho de CSV e
- * linhas vazias são ignorados; linha de total não é aplicada.
+ * Lê o texto colado inteiro e devolve a prévia: casamentos (% atual →
+ * % novo convertido do valor colado; linhas repetidas do mesmo ativo
+ * são somadas, como lotes da corretora) e linhas não reconhecidas com
+ * o motivo. Cabeçalho de CSV e linhas vazias são ignorados; linha de
+ * total não é aplicada. `viewTotal` é o valor total agora opcional,
+ * usado como denominador só quando a colagem é parcial.
  */
-export function parsePastedPosition(text: string, assets: Asset[]): ParsedPosition {
+export function parsePastedPosition(
+  text: string,
+  assets: Asset[],
+  viewTotal: number | null = null,
+): ParsedPosition {
   const byId = new Map<string, PositionMatch>();
   const unmatched: PositionUnmatched[] = [];
 
@@ -180,28 +202,45 @@ export function parsePastedPosition(text: string, assets: Asset[]): ParsedPositi
     }
     const existing = byId.get(matched.asset.id);
     if (existing) {
-      existing.newValue = roundCents(existing.newValue + parsed.value);
+      existing.pastedValue = roundCents(existing.pastedValue + parsed.value);
       existing.lines += 1;
     } else {
       byId.set(matched.asset.id, {
         asset: matched.asset,
-        oldValue: matched.asset.valueBRL,
-        newValue: roundCents(parsed.value),
+        oldPct: matched.asset.currentPct ?? 0,
+        pastedValue: roundCents(parsed.value),
+        newPct: null,
         lines: 1,
       });
     }
   }
 
-  return {
-    matches: [...byId.values()].sort((a, b) => b.newValue - a.newValue),
-    unmatched,
-  };
+  const matches = [...byId.values()].sort((a, b) => b.pastedValue - a.pastedValue);
+  const pastedSum = roundCents(matches.reduce((s, m) => s + m.pastedValue, 0));
+  const complete = assets.length > 0 && matches.length === assets.length;
+  const denominator = complete
+    ? pastedSum > 0
+      ? pastedSum
+      : null
+    : viewTotal != null && viewTotal > 0
+      ? viewTotal
+      : null;
+  if (denominator != null) {
+    for (const m of matches) m.newPct = roundPct((m.pastedValue / denominator) * 100);
+  }
+  return { matches, unmatched, pastedSum, complete, denominator };
 }
 
-/** Aplica a prévia confirmada: troca o valor em R$ dos ativos casados. */
+/**
+ * Aplica a prévia confirmada: o % atual dos ativos casados vira o %
+ * convertido. Ativo não colado fica como está; match sem % novo
+ * (colagem parcial sem total) não é aplicado.
+ */
 export function applyPastedPosition(assets: Asset[], matches: PositionMatch[]): Asset[] {
-  const byId = new Map(matches.map((m) => [m.asset.id, m.newValue]));
+  const byId = new Map(
+    matches.filter((m) => m.newPct != null).map((m) => [m.asset.id, m.newPct!]),
+  );
   return assets.map((asset) =>
-    byId.has(asset.id) ? { ...asset, valueBRL: byId.get(asset.id)! } : asset,
+    byId.has(asset.id) ? { ...asset, currentPct: byId.get(asset.id)! } : asset,
   );
 }

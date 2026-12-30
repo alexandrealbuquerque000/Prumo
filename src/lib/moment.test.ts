@@ -1,6 +1,6 @@
-// Testes da v2.3: base do momento — total só para visualizar (efêmero,
-// nunca salvo), soma salva só como referência a conferir ao reabrir e
-// distribuição sem vendas independente do total.
+// Testes da base do momento (v2.4): valor total agora opcional e
+// efêmero (nunca salvo) redistribuindo o estimado de cada ativo
+// (total × % atual); sem total, % e distribuição seguem exatos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Asset } from '../types';
@@ -10,7 +10,6 @@ import {
   momentBase,
   needsFreshnessCheck,
   sanitizeViewTotal,
-  viewTotalDiffersFromSaved,
 } from './moment';
 import { emptyState, exampleState, exportJSON } from './storage';
 import { validateState } from './validation';
@@ -23,79 +22,52 @@ function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
     group: 'Pós-fixada',
     sector: 'CDB',
     currency: 'BRL',
-    valueBRL: null,
     currentPct: null,
     idealPct: 0,
     ...partial,
   };
 }
 
-// Carteira com valores salvos somando R$ 10.000 (60% × 40%, metas 50/50).
-const comValores = (): Asset[] => [
-  asset({ id: 'a', name: 'Ativo A', valueBRL: 6000, idealPct: 50 }),
-  asset({ id: 'b', name: 'Ativo B', valueBRL: 4000, idealPct: 50 }),
-];
-
-// Mesma carteira só em % (nenhum valor salvo).
+// Carteira só em %: 60/40, metas 50/50.
 const soPct = (): Asset[] => [
   asset({ id: 'a', name: 'Ativo A', currentPct: 60, idealPct: 50 }),
   asset({ id: 'b', name: 'Ativo B', currentPct: 40, idealPct: 50 }),
 ];
 
-test('ao reabrir, soma salva velha NÃO vira base: é só referência a conferir', () => {
-  // Sessão nova: sem total digitado e sem conferência.
-  const base = momentBase(comValores(), null, false);
+test('sem total informado: base desconhecida, aviso leve ao reabrir', () => {
+  const base = momentBase(null);
   assert.equal(base.total, null);
   assert.equal(base.source, 'nenhuma');
-  assert.equal(base.savedSum, 10000); // referência exibível, não base
   assert.equal(baseForCalc(base), 0);
   assert.equal(needsFreshnessCheck(base, 2, false), true);
-  // Dispensar o aviso nesta sessão não inventa base.
-  assert.equal(needsFreshnessCheck(base, 2, true), false);
-  assert.equal(momentBase(comValores(), null, false).total, null);
+  assert.equal(needsFreshnessCheck(base, 2, true), false); // dispensado
+  assert.equal(needsFreshnessCheck(base, 0, false), false); // sem ativos
 });
 
-test('conferir a posição usa a soma salva só nesta sessão', () => {
-  const base = momentBase(comValores(), null, true);
-  assert.equal(base.total, 10000);
-  assert.equal(base.source, 'soma-conferida');
-  assert.equal(needsFreshnessCheck(base, 2, false), false);
-  // Carteira só em %: conferir não cria total do nada.
-  const semValores = momentBase(soPct(), null, true);
-  assert.equal(semValores.total, null);
-  assert.equal(semValores.source, 'nenhuma');
-  assert.equal(needsFreshnessCheck(semValores, 2, false), true);
-});
-
-test('valor total agora (só para visualizar) é a base e vence a soma salva', () => {
-  const base = momentBase(comValores(), 120000, false);
+test('valor total agora é a base e redistribui o estimado por ativo', () => {
+  const base = momentBase(120000);
   assert.equal(base.total, 120000);
   assert.equal(base.source, 'visualizacao');
-  assert.equal(base.savedSum, 10000);
   assert.equal(needsFreshnessCheck(base, 2, false), false);
-  // Também funciona em carteira só em %.
-  assert.equal(momentBase(soPct(), 50000, false).total, 50000);
+  const calc = calcPortfolio(soPct(), baseForCalc(base), 0, TOL);
+  assert.equal(calc.rows[0].currentValue, 72000); // 120.000 × 60%
+  assert.equal(calc.rows[1].currentValue, 48000); // 120.000 × 40%
+  // Trocar o total recalcula na hora, na mesma proporção dos %.
+  const outro = calcPortfolio(soPct(), 10000, 0, TOL);
+  assert.equal(outro.rows[0].currentValue, 6000);
+  assert.equal(outro.rows[1].currentValue, 4000);
 });
 
-test('total de visualização inválido é ignorado, sem quebrar', () => {
+test('total inválido é ignorado, sem quebrar', () => {
   for (const v of [null, undefined, 0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(sanitizeViewTotal(v), null);
-    assert.equal(momentBase(comValores(), v ?? null, false).source, 'nenhuma');
+    assert.equal(momentBase(v ?? null).source, 'nenhuma');
   }
-});
-
-test('viewTotalDiffersFromSaved: só quando digitado e longe da soma salva', () => {
-  assert.equal(viewTotalDiffersFromSaved(momentBase(comValores(), 120000, false)), true);
-  assert.equal(viewTotalDiffersFromSaved(momentBase(comValores(), 10000, false)), false);
-  assert.equal(viewTotalDiffersFromSaved(momentBase(comValores(), 10000.005, false)), false);
-  assert.equal(viewTotalDiffersFromSaved(momentBase(comValores(), null, true)), false);
-  assert.equal(viewTotalDiffersFromSaved(momentBase(soPct(), 50000, false)), true);
 });
 
 test('sem vendas não depende do total: % × metas + aporte bastam', () => {
   const semBase = calcPortfolio(soPct(), 0, 2000, TOL);
   const comTotal = calcPortfolio(soPct(), 120000, 2000, TOL);
-  // Só B está abaixo da meta: recebe os R$ 2.000 nos dois casos.
   assert.equal(semBase.rows[1].buyNoSell, 2000);
   assert.deepEqual(
     semBase.rows.map((r) => r.buyNoSell),
@@ -103,29 +75,31 @@ test('sem vendas não depende do total: % × metas + aporte bastam', () => {
   );
 });
 
-test('com vendas e % após aporte usam o total só para visualizar', () => {
-  // Carteira só em % (60/40, metas 50/50), total agora R$ 10.000, aporte 0:
-  // vender R$ 1.000 de A e comprar R$ 1.000 de B.
-  const base = momentBase(soPct(), 10000, false);
-  const calc = calcPortfolio(soPct(), baseForCalc(base), 0, TOL);
-  assert.equal(calc.rows[0].tradeWithSell, -1000);
-  assert.equal(calc.rows[1].tradeWithSell, 1000);
-  assert.equal(calc.rows[0].currentValue, 6000); // estimado sobre o total do momento
-  // Com aporte de R$ 2.000 sem vendas, B vai de 40% para 50% do total+aporte.
-  const comAporte = calcPortfolio(soPct(), 10000, 2000, TOL);
-  assert.equal(postAportePct(comAporte.rows[1], 10000, 2000), 50);
+test('com aporte, mostra como ficaria: estimado após e % após', () => {
+  // Total 10.000, aporte 2.000 sem vendas: B compra tudo, 4.000 → 6.000
+  // = 50% de 12.000; A fica 6.000 e é diluído para 50%.
+  const calc = calcPortfolio(soPct(), 10000, 2000, TOL);
+  assert.equal(calc.rows[1].afterNoSellValue, 6000);
+  assert.equal(calc.rows[1].afterNoSellPct, 50);
+  assert.equal(calc.rows[0].afterNoSellValue, 6000);
+  assert.equal(calc.rows[0].afterNoSellPct, 50);
+  assert.equal(postAportePct(calc.rows[1], 10000, 2000), 50);
+  // Com vendas sem aporte: vender 1.000 de A, comprar 1.000 de B.
+  const comVendas = calcPortfolio(soPct(), 10000, 0, TOL);
+  assert.equal(comVendas.rows[0].tradeWithSell, -1000);
+  assert.equal(comVendas.rows[1].tradeWithSell, 1000);
+  assert.equal(comVendas.rows[0].afterWithSellValue, 5000);
 });
 
-test('total de visualização nunca entra no estado salvo nem no export', () => {
+test('total opcional nunca entra no estado salvo nem no export', () => {
   for (const state of [emptyState(), exampleState()]) {
     assert.equal('viewTotal' in state, false);
     assert.equal(exportJSON(state).includes('viewTotal'), false);
+    assert.equal(exportJSON(state).includes('valueBRL'), false);
   }
-  // Arquivo com um campo de total de visualização: ignorado na leitura,
-  // carteira/planos/tolerâncias/tema intactos (v2.3 não muda o formato).
+  // Arquivo com campo de total: ignorado, resto intacto.
   const state = exampleState();
-  const comCampoExtra = { ...state, viewTotal: 999999, totalAgora: 888888 };
-  const result = validateState(comCampoExtra);
+  const result = validateState({ ...state, viewTotal: 999999, totalAgora: 888888 });
   assert.equal(result.ok, true);
   assert.deepEqual(result.state!.assets, state.assets);
   assert.deepEqual(result.state!.plans, state.plans);

@@ -13,7 +13,7 @@ test('estado vazio e de exemplo são válidos (ida e volta do export)', () => {
   assert.equal(roundTrip.state!.assets.length, 36);
   assert.equal(roundTrip.state!.plans.length, 1); // só o Padrão embutido
   assert.equal(roundTrip.state!.plans[0].name, 'Padrão');
-  assert.equal(roundTrip.state!.version, 4);
+  assert.equal(roundTrip.state!.version, 5);
   const somaIdeal = roundTrip.state!.assets.reduce((s, a) => s + a.idealPct, 0);
   assert.ok(Math.abs(somaIdeal - 100) < 1e-9, `soma ideal ${somaIdeal}`);
 });
@@ -81,7 +81,7 @@ test('erros apontam onde está o problema', () => {
   assert.ok(r.errors.some((e) => e.includes('planos')));
 });
 
-test('migração v3 → v4: histórico descartado, carteira/planos/tolerâncias/tema intactos', () => {
+test('migração v3 → v5: histórico descartado, carteira/planos/tolerâncias/tema intactos', () => {
   const v3 = JSON.parse(JSON.stringify(exampleState())) as Record<string, any>;
   v3.version = 3;
   v3.theme = 'escuro';
@@ -100,7 +100,7 @@ test('migração v3 → v4: histórico descartado, carteira/planos/tolerâncias/
   const result = validateState({ app: 'prumo', state: v3 });
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 4);
+  assert.equal(migrated.version, 5);
   assert.equal('snapshots' in migrated, false);
   assert.equal(migrated.assets.length, 36);
   assert.deepEqual(

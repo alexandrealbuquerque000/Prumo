@@ -1,7 +1,7 @@
 // Simulador de aportes futuros e metas (sem prometer rentabilidade nem
-// acompanhamento patrimonial: o ponto de partida é a base do momento —
-// total só para visualizar ou soma conferida — ou zero, e a taxa é uma
-// hipótese digitada por você, igual para todos os ativos).
+// acompanhamento patrimonial: o ponto de partida é o valor total agora
+// opcional ou zero, e a taxa é uma hipótese digitada por você, igual
+// para todos os ativos).
 import { useMemo, useState } from 'react';
 import { Target } from 'lucide-react';
 import { SectionProps } from './props';
@@ -42,11 +42,9 @@ export function Simulator(props: SectionProps) {
       <Card
         title="Simulador de aportes e metas"
         subtitle={
-          base.source === 'visualizacao'
+          base.total != null
             ? `Partindo do total agora só para visualizar (${fmtBRL(startingTotal)}, não é salvo). A rentabilidade é uma hipótese sua — não é promessa de retorno.`
-            : base.source === 'soma-conferida'
-              ? `Partindo da soma conferida nesta sessão (${fmtBRL(startingTotal)}). A rentabilidade é uma hipótese sua — não é promessa de retorno.`
-              : 'Sem total do momento informado, a simulação parte de R$ 0 (só os aportes). Informe o valor total agora abaixo se quiser partir dele — só para visualizar, não é salvo.'
+            : 'Sem total informado, a simulação parte de R$ 0 (só os aportes). Informe o valor total agora abaixo se quiser partir dele — opcional, só para visualizar, não é salvo.'
         }
       >
         <div className="mb-3 max-w-md">

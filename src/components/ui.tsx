@@ -1,5 +1,5 @@
 // Componentes de interface reutilizáveis (cartões, semáforo, campos).
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, MinusCircle } from 'lucide-react';
 import { Status } from '../types';
 import { inputValue, parseNumberInput } from '../lib/format';
@@ -82,8 +82,10 @@ export const labelClasses = 'mb-1 block text-xs font-semibold uppercase tracking
 
 /**
  * Campo numérico sem valor padrão forçado: vazio significa "não informado"
- * (null). Aceita vírgula decimal e só confirma no blur/Enter, para não
- * brigar com a digitação.
+ * (null). Aceita vírgula decimal e confirma NA HORA, a cada tecla válida
+ * (total/aporte recalculam a tela enquanto digita — nada de "salvou" que
+ * só vale depois do blur). Enquanto o campo está focado, o texto digitado
+ * nunca é sobrescrito pelo valor confirmado ("7," não vira "7").
  */
 export function NumberField({
   label,
@@ -106,17 +108,42 @@ export function NumberField({
 }) {
   const [draft, setDraft] = useState(inputValue(value));
   const [error, setError] = useState<string | null>(null);
+  const focused = useRef(false);
 
-  useEffect(() => setDraft(inputValue(value)), [value]);
+  // Valor mudado por fora (limpar, desfazer) reflete no campo — mas nunca
+  // por cima do que a pessoa está digitando agora.
+  useEffect(() => {
+    if (!focused.current) setDraft(inputValue(value));
+  }, [value]);
+
+  const valid = (parsed: number | null): parsed is number =>
+    parsed !== null &&
+    !Number.isNaN(parsed) &&
+    parsed >= min &&
+    (max == null || parsed <= max);
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    const parsed = parseNumberInput(raw);
+    if (parsed === null) {
+      setError(null);
+      onCommit(null); // esvaziou = não informado, na hora
+    } else if (valid(parsed)) {
+      setError(null);
+      onCommit(parsed); // recalcula na hora, tecla a tecla
+    }
+    // Inválido no meio da digitação: não confirma nem apaga o texto.
+  };
 
   const commit = () => {
+    focused.current = false;
     const parsed = parseNumberInput(draft);
     if (parsed === null) {
       setError(null);
       onCommit(null);
       return;
     }
-    if (Number.isNaN(parsed) || parsed < min || (max != null && parsed > max)) {
+    if (!valid(parsed)) {
       setError(
         max != null
           ? `Informe um número entre ${min} e ${max}.`
@@ -127,6 +154,7 @@ export function NumberField({
     }
     setError(null);
     onCommit(parsed);
+    setDraft(inputValue(parsed));
   };
 
   return (
@@ -138,7 +166,10 @@ export function NumberField({
           inputMode="decimal"
           value={draft}
           placeholder={placeholder}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => handleChange(e.target.value)}
+          onFocus={() => {
+            focused.current = true;
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
@@ -308,8 +339,12 @@ export function InlinePct({
 }) {
   const [draft, setDraft] = useState(inputValue(value));
   const [error, setError] = useState(false);
-  useEffect(() => setDraft(inputValue(value)), [value]);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setDraft(inputValue(value));
+  }, [value]);
   const commit = () => {
+    focused.current = false;
     const parsed = parseNumberInput(draft);
     if (parsed === null) {
       setError(false);
@@ -336,6 +371,9 @@ export function InlinePct({
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => {
+          focused.current = true;
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();

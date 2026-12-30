@@ -1,9 +1,8 @@
-// Painel enxuto (v2.3): sem patrimônio oficial guardado — o foco é o
-// momento (% atuais × metas + aporte). Aporte editável, valor total
-// agora só para visualizar (efêmero), alinhamento e visão atual × meta.
-// A soma dos valores salvos aparece só como referência a conferir.
-// As metas de classificação/moeda exibidas são derivadas das metas dos
-// ativos (fonte única), como em todo o app.
+// Painel enxuto (v2.4): sem patrimônio guardado e sem valor em moeda
+// por ativo — a posição é o % atual de cada um. Aporte editável, valor
+// total agora opcional (efêmero) que redistribui na hora o estimado
+// de cada ativo (total × % atual), alinhamento e atual × meta. As
+// metas de classificação/moeda são derivadas das metas dos ativos.
 import { AlertTriangle, DollarSign, Eye, PiggyBank, Scale, Sparkles, Target } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
@@ -28,7 +27,6 @@ export function Dashboard(props: SectionProps) {
   const resolveCard = resolveAporteCard(calc.rows, base.total);
   const biggest = [...calc.rows].sort((a, b) => b.currentPct - a.currentPct)[0];
   const alerts = calc.rows.filter((r) => r.status !== 'ok');
-  const comValor = state.assets.filter((a) => a.valueBRL != null).length;
   const sumWarn =
     state.assets.length > 0 &&
     (Math.abs(calc.sumCurrentPct - 100) > 0.05 || Math.abs(calc.sumIdealPct - 100) > 0.05);
@@ -62,14 +60,10 @@ export function Dashboard(props: SectionProps) {
           </div>
           <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {state.assets.length === 0
-              ? 'Cadastre ativos com % atual (ou valor em R$) e metas: a distribuição do aporte sai dos percentuais.'
-              : base.source === 'visualizacao'
-                ? 'Usando o total digitado só para visualizar nesta sessão — ele não é salvo nem vira base do mês que vem.'
-                : base.source === 'soma-conferida'
-                  ? `Posição conferida nesta sessão: a soma dos valores salvos (${fmtBRL(base.savedSum)}) é a base das contas em R$ de agora. Ao reabrir, confira de novo.`
-                  : comValor === 0
-                    ? 'Carteira só em %: a distribuição sem vendas já funciona. Informe o total agora (só para visualizar) se quiser ver os valores em R$.'
-                    : `${comValor} de ${state.assets.length} ativos têm valor salvo (soma de referência: ${fmtBRL(base.savedSum)}). Ela pode estar desatualizada — confira a posição ou informe o total agora.`}
+              ? 'Cadastre ativos com % atual e metas: a distribuição do aporte sai dos percentuais.'
+              : base.total != null
+                ? `Estimado de cada ativo = ${fmtBRL(base.total)} × % atual, na lista abaixo e recalculado na hora. O total não é salvo.`
+                : 'A posição guardada é só o % atual de cada ativo. Informe o total agora (opcional) se quiser ver o valor estimado de cada um em dinheiro.'}
           </p>
           {state.assets.length > 0 && (
             <button
@@ -77,7 +71,7 @@ export function Dashboard(props: SectionProps) {
               onClick={() => goTo('ativos')}
               className="mt-2 text-sm font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
             >
-              Conferir/atualizar posição nos ativos →
+              Conferir/atualizar % atuais nos ativos →
             </button>
           )}
         </Card>
@@ -94,13 +88,9 @@ export function Dashboard(props: SectionProps) {
               <div className="mt-2 flex items-start gap-2 text-sm leading-relaxed text-emerald-200">
                 <Eye size={16} className="mt-0.5 shrink-0" aria-hidden />
                 <span>
-                  {base.source === 'visualizacao'
-                    ? <>Total agora, só para visualizar: <strong className="tnum text-white">{fmtBRL(base.total ?? 0)}</strong> (não é salvo)</>
-                    : base.source === 'soma-conferida'
-                      ? <>Soma dos valores conferida nesta sessão: <strong className="tnum text-white">{fmtBRL(base.savedSum)}</strong></>
-                      : base.savedSum > 0
-                        ? <>Soma salva de referência: <strong className="tnum text-white">{fmtBRL(base.savedSum)}</strong> — confira a posição, ela envelhece</>
-                        : 'Sem total guardado: confira os % atuais e, se quiser, informe o total agora só para visualizar.'}
+                  {base.total != null
+                    ? <>Total agora, só para visualizar: <strong className="tnum text-white">{fmtBRL(base.total)}</strong> (não é salvo) — estimado de cada ativo abaixo</>
+                    : 'Sem total guardado: confira os % atuais e, se quiser, informe o total agora (opcional) para ver o estimado de cada ativo.'}
                 </span>
               </div>
             </div>
@@ -173,9 +163,9 @@ export function Dashboard(props: SectionProps) {
             </h2>
             <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-200">
               {resolveCard.kind === 'aporte'
-                ? `${resolveCard.offenders.join(', ')} passou da tolerância. Um aporte de ${fmtBRL(resolveCard.amount)}, distribuído sem vendas sobre a base do momento, dilui quem passou de volta à meta — sem vender nada.`
+                ? `${resolveCard.offenders.join(', ')} passou da tolerância. Um aporte de ${fmtBRL(resolveCard.amount)}, distribuído sem vendas sobre o total informado, dilui quem passou de volta à meta — sem vender nada.`
                 : resolveCard.kind === 'sem-base'
-                  ? `${resolveCard.offenders.join(', ')} passou da tolerância. Para calcular em R$ quanto aporte resolve, informe o valor total agora (só para visualizar) ou confira a posição salva — o Prumo não calcula sobre total velho.`
+                  ? `${resolveCard.offenders.join(', ')} passou da tolerância. Para calcular em R$ quanto aporte resolve, informe o valor total agora (opcional) — o Prumo não calcula sobre total velho.`
                   : `${resolveCard.offenders.join(', ')} está fora do plano (meta 0) com posição: nenhum aporte dilui até zero. Só sai vendendo — veja o modo com vendas.`}
             </p>
           </div>
@@ -205,6 +195,51 @@ export function Dashboard(props: SectionProps) {
             em cada). Os cálculos continuam; ajuste em Metas (dá para normalizar com prévia).
           </p>
         </div>
+      )}
+
+      {state.assets.length > 0 && (
+        <Card
+          title="Valor estimado por ativo"
+          subtitle={
+            base.total != null
+              ? `${fmtBRL(base.total)} × % atual de cada ativo${aporte > 0 ? ` · após aporte sem vendas, sobre ${fmtBRL(base.total + aporte)}` : ''} — recalcula na hora ao editar % ou total`
+              : 'Informe o valor total agora (opcional) acima e cada ativo mostra o estimado: total × % atual'
+          }
+        >
+          {base.total == null ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Sem total informado, a carteira segue só em % — que é o que fica salvo. O total é
+              só uma foto do momento para enxergar em dinheiro; ele não é guardado.
+            </p>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {[...calc.rows]
+                .sort((a, b) => b.currentPct - a.currentPct)
+                .map((r) => (
+                  <li
+                    key={r.asset.id}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/60"
+                  >
+                    <span className="min-w-0">
+                      <span className="block break-words font-medium">{r.asset.name}</span>
+                      <span className="tnum block text-xs text-slate-500 dark:text-slate-400">
+                        {fmtPct(r.currentPct)} atual · meta {fmtPct(r.idealPct)}
+                      </span>
+                    </span>
+                    <span className="tnum shrink-0 text-right">
+                      <span className="block font-bold">{fmtBRL(r.currentValue)}</span>
+                      {aporte > 0 && (
+                        <span className="block text-xs text-emerald-700 dark:text-emerald-300">
+                          após aporte {fmtBRL(r.afterNoSellValue)}
+                          {r.afterNoSellPct != null ? ` · ${fmtPct(r.afterNoSellPct)}` : ''}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </Card>
       )}
 
       {state.assets.length === 0 ? (

@@ -1,15 +1,16 @@
 // Colar posição da corretora: cola o texto/CSV da posição, confere a
-// prévia (valor antigo → novo, linhas não reconhecidas) e só aplica após
-// confirmar. Tudo no navegador — o texto colado não é enviado a lugar
-// nenhum (ver lib/position.ts). Aplicar oferece DESFAZER, sem histórico.
+// prévia (% atual → % novo convertido dos valores colados, linhas não
+// reconhecidas) e só aplica após confirmar. Tudo no navegador — o
+// texto colado não é enviado a lugar nenhum (ver lib/position.ts).
+// Aplicar oferece DESFAZER, sem histórico.
 import { useState } from 'react';
 import { ClipboardPaste } from 'lucide-react';
 import { SectionProps } from './props';
 import { Modal, inputClasses } from './ui';
 import { applyPastedPosition, parsePastedPosition, ParsedPosition } from '../lib/position';
-import { fmtBRL, fmtBRLSigned } from '../lib/format';
+import { fmtBRL, fmtPct } from '../lib/format';
 
-export function PastePositionButton({ state, update, notify, offerUndo }: SectionProps) {
+export function PastePositionButton({ state, update, notify, offerUndo, viewTotal }: SectionProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<ParsedPosition | null>(null);
@@ -27,7 +28,7 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
       { assets: state.assets, aporte: state.aporte },
     );
     update({ assets: applyPastedPosition(state.assets, preview.matches) });
-    notify('Valores atualizados a partir da posição colada. Se foi engano, use Desfazer.');
+    notify('% atuais atualizados a partir da posição colada. Se foi engano, use Desfazer.');
     close();
   };
 
@@ -49,7 +50,8 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                 Cole as linhas da posição (texto ou CSV): uma por ativo, com nome ou ticker e o
                 valor — ex.: <code className="tnum">BBAS3; R$ 2.550,00</code> ou{' '}
                 <code className="tnum">Tesouro IPCA+ 2029 45.000,00</code>. O Prumo casa com os
-                ativos cadastrados e mostra a prévia antes de aplicar. Nada sai do navegador.
+                ativos cadastrados, converte os valores em % atual e mostra a prévia antes de
+                aplicar — nenhum valor em moeda por ativo fica guardado. Nada sai do navegador.
               </p>
               {state.assets.length === 0 && (
                 <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
@@ -76,7 +78,7 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                 <button
                   type="button"
                   disabled={text.trim() === '' || state.assets.length === 0}
-                  onClick={() => setPreview(parsePastedPosition(text, state.assets))}
+                  onClick={() => setPreview(parsePastedPosition(text, state.assets, viewTotal))}
                   className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Conferir prévia
@@ -96,14 +98,13 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                     <thead>
                       <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                         <th className="py-2 pr-3 font-semibold">Ativo</th>
-                        <th className="py-2 pr-3 text-right font-semibold">Valor atual</th>
-                        <th className="py-2 pr-3 text-right font-semibold">Novo valor</th>
-                        <th className="hidden py-2 text-right font-semibold sm:table-cell">Diferença</th>
+                        <th className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">Valor colado</th>
+                        <th className="py-2 pr-3 text-right font-semibold">% atual</th>
+                        <th className="py-2 text-right font-semibold">% novo</th>
                       </tr>
                     </thead>
                     <tbody>
                       {preview.matches.map((m) => {
-                        const diff = m.newValue - (m.oldValue ?? 0);
                         return (
                           <tr key={m.asset.id} className="border-b border-slate-100 last:border-0 dark:border-slate-800/60">
                             <td className="py-2 pr-3 font-medium">
@@ -115,12 +116,14 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 pr-3 text-right text-slate-500 dark:text-slate-400">
-                              {m.oldValue == null ? 'sem valor' : fmtBRL(m.oldValue)}
+                            <td className="hidden py-2 pr-3 text-right text-slate-500 dark:text-slate-400 sm:table-cell">
+                              {fmtBRL(m.pastedValue)}
                             </td>
-                            <td className="py-2 pr-3 text-right font-bold">{fmtBRL(m.newValue)}</td>
-                            <td className={`hidden py-2 text-right font-medium sm:table-cell ${diff > 0.005 ? 'text-emerald-600 dark:text-emerald-400' : diff < -0.005 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
-                              {Math.abs(diff) > 0.005 ? fmtBRLSigned(diff) : '—'}
+                            <td className="py-2 pr-3 text-right text-slate-500 dark:text-slate-400">
+                              {fmtPct(m.oldPct)}
+                            </td>
+                            <td className="py-2 text-right font-bold">
+                              {m.newPct != null ? fmtPct(m.newPct) : '—'}
                             </td>
                           </tr>
                         );
@@ -146,10 +149,22 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                 </div>
               )}
 
-              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                Só os ativos da tabela mudam; o resto da carteira fica como está. Dá para desfazer
-                logo depois de aplicar.
-              </p>
+              {preview.matches.length > 0 && preview.denominator == null && (
+                <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                  A posição colada é parcial (não cobre todos os ativos) e não há valor total
+                  agora informado: sem um denominador, não dá para converter em % sem inventar
+                  proporção. Feche, informe o valor total agora (opcional) na tela de Ativos e
+                  cole de novo — ou cole a posição completa.
+                </p>
+              )}
+              {preview.matches.length > 0 && preview.denominator != null && (
+                <p className="tnum mt-3 text-xs text-slate-500 dark:text-slate-400">
+                  {preview.complete
+                    ? `Posição completa: % novo = valor colado ÷ soma colada (${fmtBRL(preview.pastedSum)}).`
+                    : `Posição parcial: % novo = valor colado ÷ valor total agora (${fmtBRL(preview.denominator)}). Quem não foi colado mantém o % atual — confira se a soma fecha 100%.`}{' '}
+                  Só os ativos da tabela mudam. Dá para desfazer logo depois de aplicar.
+                </p>
+              )}
               <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button
                   type="button"
@@ -160,12 +175,12 @@ export function PastePositionButton({ state, update, notify, offerUndo }: Sectio
                 </button>
                 <button
                   type="button"
-                  disabled={preview.matches.length === 0}
+                  disabled={preview.matches.length === 0 || preview.denominator == null}
                   onClick={apply}
                   className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Aplicar {preview.matches.length}{' '}
-                  {preview.matches.length === 1 ? 'valor' : 'valores'}
+                  Aplicar % em {preview.matches.length}{' '}
+                  {preview.matches.length === 1 ? 'ativo' : 'ativos'}
                 </button>
               </div>
             </>

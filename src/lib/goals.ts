@@ -246,7 +246,7 @@ function distribute(total: number, members: Asset[], allAssets: Asset[]): Map<st
   if (members.length === 0) return result;
   let weights = members.map((m) => Math.max(m.idealPct, 0));
   if (weights.reduce((s, w) => s + w, 0) <= EPS) {
-    weights = members.map((m) => Math.max(currentPctOf(m, allAssets), 0));
+    weights = members.map((m) => Math.max(currentPctOf(m), 0));
   }
   const weightSum = weights.reduce((s, w) => s + w, 0);
   members.forEach((m, i) => {

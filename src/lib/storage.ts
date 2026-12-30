@@ -1,11 +1,11 @@
 // Persistência 100% local: localStorage do navegador, nenhuma rede.
 //
 // As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
-// chave apagaria a carteira de quem já usava o app. O conteúdo migrou de
-// até a v4 (Prumo v2.2+, sem histórico) dentro da mesma chave
-// (validation.ts). O total só para visualizar (v2.3) NÃO é gravado aqui:
+// chave apagaria a carteira de quem já usava o app. O conteúdo migrou
+// até a v5 (Prumo v2.4+, posição só em %) dentro da mesma chave
+// (validation.ts). O valor total agora (opcional) NÃO é gravado aqui:
 // ele vive só na memória da sessão (lib/moment.ts).
-//  - rebalanceia.state.v1   → estado atual (conteúdo v4)
+//  - rebalanceia.state.v1   → estado atual (conteúdo v5; v1–v4 migram)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
 
@@ -27,7 +27,7 @@ export function uid(): string {
 
 export function emptyState(): AppState {
   return {
-    version: 4,
+    version: 5,
     assets: [],
     // Único plano embutido: o Padrão, como exemplo editável/duplicável.
     plans: [structuredClone(DEFAULT_PLAN)],
@@ -41,7 +41,7 @@ export function emptyState(): AppState {
 
 // Estrutura da planilha original (36 ativos, grupos, setores, moedas e
 // % ideais), SEM valores pessoais: o % atual de exemplo é igual ao ideal
-// (carteira no alvo) e nenhum valor em R$ é preenchido.
+// (carteira no alvo).
 const EXAMPLE_ROWS: [string, string, Group, string, 'BRL' | 'USD', number][] = [
   ['BB Seguridade', 'BBSE3', 'Ações', 'Seguros', 'BRL', 0],
   ['Banco do Brasil', 'BBAS3', 'Ações', 'Bancário', 'BRL', 7],
@@ -90,7 +90,6 @@ export function exampleState(): AppState {
     group,
     sector,
     currency,
-    valueBRL: null,
     currentPct: ideal,
     idealPct: ideal,
   }));

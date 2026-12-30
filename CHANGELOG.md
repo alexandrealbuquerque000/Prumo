@@ -4,6 +4,58 @@ Todas as mudanças relevantes do Prumo, no formato
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [2.4.0] — 2026-12-29
+
+Correção do fluxo reportado: informar o valor total agora não
+redistribuía o valor estimado nos ativos e editar % "salvava sem
+salvar". Causa raiz: duas fontes da verdade por ativo — valor em R$
+salvo × % atual editado. Com valor salvo presente, o % editado era
+ignorado no cálculo e a tabela de Ativos mostrava o valor velho em vez
+do estimado sobre o total informado; Painel e Aporte nem mostravam o
+estimado por ativo. Bump menor (não patch) porque o campo de valor por
+ativo sai e o formato salvo muda (v4 → v5, com migração).
+
+### Alterado
+
+- **Posição só em %**: sai o campo de valor em moeda por ativo do
+  cadastro/edição. O que se edita e persiste é o **% atual** (e a meta);
+  dinheiro por ativo é só estimativa do momento, nunca guardada.
+- **Valor total agora (opcional) redistribui na hora**: com o total
+  informado, cada ativo mostra **valor estimado = total × % atual** e,
+  com o aporte, **como ficaria** (valor estimado após + % após, nos dois
+  modos) — no Painel (lista por ativo), em Ativos (total + aporte no
+  topo da tabela) e na tela de Aporte (colunas novas; a tabela abre
+  mostrando todos os ativos). Campos numéricos (total, aporte)
+  recalculam **a cada tecla válida**, sem esperar blur/"salvar" e sem
+  sobrescrever o texto em digitação.
+- **Registrar aporte feito** agora atualiza os **% atuais** para os % de
+  "como ficaria" (incluindo a diluição de quem não comprou), com prévia
+  % antes → depois e desfazer. Exige o total opcional informado, porque
+  o % depois depende da diluição; sem total, a distribuição continua
+  calculável para executar na corretora.
+- **Colar posição** converte os valores colados em **% atual**: posição
+  completa ÷ soma colada; parcial ÷ valor total agora informado; parcial
+  sem total não aplica (avisa em vez de inventar proporção).
+- Some o conceito de "soma salva conferida nesta sessão" (não há mais
+  soma salva): o total opcional é a única base em R$, efêmera como antes.
+
+### Migração
+
+- Formato salvo v4 → **v5** (mesma chave de localStorage). Valores em R$
+  antigos por ativo viram % atual na **mesma proporção que valiam**
+  (valor ÷ soma; sem valor = 0%, como antes) e deixam de ser guardados;
+  carteira efetiva, planos, tolerâncias, tema e aporte intactos.
+  Backups v1–v4 importam e migram do mesmo jeito. Cache do service
+  worker bumpado para `prumo-v2.4` (estava parado em v2.2).
+
+### Testes
+
+- 62 testes, incluindo regressão do bug (`fluxo.test.ts`): editar %
+  salva e persiste (localStorage), total opcional gera estimado =
+  total × % por ativo, com aporte mostra como ficaria, distribuição
+  coerente (compras somam o aporte nos dois modos), registrar fecha os
+  % em 100 e compatibilidade com dados antigos com valor por ativo.
+
 ## [2.3.0] — 2026-12-29
 
 ### Alterado

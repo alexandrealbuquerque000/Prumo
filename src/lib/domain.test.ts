@@ -8,7 +8,7 @@ import {
   calcPortfolio,
   checkRatio,
   currentPctOf,
-  sumValues,
+  estimatedValue,
   simulate,
   statusOf,
 } from './domain';
@@ -26,7 +26,6 @@ function asset(partial: Partial<Asset>): Asset {
     group: 'ETFs',
     sector: 'Multimercado',
     currency: 'BRL',
-    valueBRL: null,
     currentPct: 0,
     idealPct: 0,
     ...partial,
@@ -77,35 +76,33 @@ test('com vendas sem aporte: compras e vendas se anulam', () => {
   approx(calc.rows[0].tradeWithSell, 200);
 });
 
-test('% atual derivado do valor em R$ tem prioridade sobre o % digitado', () => {
-  const assets = [
-    asset({ valueBRL: 300, currentPct: 99 }),
-    asset({ valueBRL: 700, currentPct: 1 }),
-  ];
-  approx(currentPctOf(assets[0], assets), 30);
-  approx(currentPctOf(assets[1], assets), 70);
+test('% atual é a fonte única da posição (sem valor em moeda por ativo)', () => {
+  const assets = [asset({ currentPct: 80 }), asset({ currentPct: 20 })];
+  approx(currentPctOf(assets[0]), 80);
+  approx(currentPctOf(assets[1]), 20);
+  approx(currentPctOf(asset({ currentPct: null })), 0);
 });
 
-test('% atual: com valores informados, ativo sem valor conta 0% (soma coerente)', () => {
+test('valor estimado = total opcional × % atual, e como ficaria com aporte', () => {
+  approx(estimatedValue(120000, 80), 96000);
   const assets = [
-    asset({ valueBRL: 300 }),
-    asset({ valueBRL: null, currentPct: 50 }), // % digitado ignorado: há valores
-    asset({ valueBRL: 700 }),
+    asset({ currentPct: 80, idealPct: 50 }),
+    asset({ currentPct: 20, idealPct: 50 }),
   ];
-  approx(currentPctOf(assets[0], assets), 30);
-  approx(currentPctOf(assets[1], assets), 0);
-  approx(currentPctOf(assets[2], assets), 70);
-  // Sem nenhum valor (carteira só em %), vale o % digitado.
-  const soPct = [asset({ currentPct: 40 }), asset({ currentPct: 60 })];
-  approx(currentPctOf(soPct[0], soPct), 40);
-  approx(currentPctOf(soPct[1], soPct), 60);
-});
-
-test('patrimônio: sempre a soma dos valores dos ativos', () => {
-  const comValores = [asset({ valueBRL: 100 }), asset({ valueBRL: 250 })];
-  approx(sumValues(comValores), 350);
-  approx(sumValues([asset({ currentPct: 100 })]), 0);
-  approx(sumValues([]), 0);
+  const calc = calcPortfolio(assets, 120000, 2000, TOL);
+  approx(calc.rows[0].currentValue, 96000);
+  approx(calc.rows[1].currentValue, 24000);
+  // Sem vendas: só B compra os 2.000 → 26.000 (21,31% de 122.000).
+  approx(calc.rows[1].afterNoSellValue, 26000);
+  approx(calc.rows[1].afterNoSellPct!, (26000 / 122000) * 100);
+  approx(calc.rows[0].afterNoSellValue, 96000);
+  // Com vendas: cada um vai ao ideal sobre 122.000.
+  approx(calc.rows[0].afterWithSellValue, 61000);
+  approx(calc.rows[1].afterWithSellPct!, 50);
+  // Sem total: estimado em R$ não é inventado e % após é null.
+  const semTotal = calcPortfolio(assets, 0, 2000, TOL);
+  assert.equal(semTotal.rows[0].afterNoSellPct, null);
+  approx(semTotal.rows[1].buyNoSell, 2000); // distribuição não precisa do total
 });
 
 test('checagem: ideal 0 com posição não mascara (∞ e fora do plano)', () => {

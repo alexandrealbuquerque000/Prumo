@@ -1,9 +1,13 @@
 // Ativos: cadastro, edição, exclusão, busca, filtros, ordenação e
-// colar posição da corretora (PastePosition).
+// colar posição da corretora (PastePosition). A posição de cada ativo
+// é só o % atual (v2.4, sem campo de valor em moeda): com o valor
+// total agora opcional, a tabela mostra na hora o estimado de cada um
+// (total × % atual) e como ficaria após o aporte (sem vendas).
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { SectionProps } from './props';
-import { Card, ConfirmModal, EmptyState, Modal, StatusBadge, inputClasses, labelClasses } from './ui';
+import { Card, ConfirmModal, EmptyState, Modal, NumberField, StatusBadge, inputClasses, labelClasses } from './ui';
+import { ViewTotalField } from './ViewTotal';
 import { Asset, CURRENCIES, Currency, DEFAULT_SECTORS, GROUPS, Group } from '../types';
 import { classificationOf } from '../lib/domain';
 import { fmtBRL, fmtPct, inputValue, parseNumberInput } from '../lib/format';
@@ -13,7 +17,7 @@ import { PastePositionButton } from './PastePosition';
 type SortKey = 'name' | 'currentPct' | 'idealPct' | 'diffPp' | 'value';
 
 export function Assets(props: SectionProps) {
-  const { state, update, calc, notify, base } = props;
+  const { state, update, calc, notify, base, aporte } = props;
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('todos');
   const [currencyFilter, setCurrencyFilter] = useState<string>('todas');
@@ -71,7 +75,7 @@ export function Assets(props: SectionProps) {
           : prev.customSectors,
     }));
     setEditing(null);
-    notify(`Ativo "${asset.name}" salvo.`);
+    notify(`Ativo "${asset.name}" salvo — % atual ${fmtPct(asset.currentPct ?? 0)}, meta ${fmtPct(asset.idealPct)}.`);
   };
 
   const SortHeader = ({ label, sort, className = '' }: { label: string; sort: SortKey; className?: string }) => (
@@ -100,6 +104,23 @@ export function Assets(props: SectionProps) {
         </div>
       }
     >
+      {/* Total opcional + aporte: estimado por ativo recalcula na hora */}
+      <div className="mb-4 grid gap-3 rounded-2xl bg-emerald-50/70 p-3 dark:bg-emerald-500/5 sm:grid-cols-2 sm:p-4">
+        <ViewTotalField viewTotal={props.viewTotal} setViewTotal={props.setViewTotal} />
+        <NumberField
+          label="Aporte de agora (R$, opcional)"
+          value={state.aporte}
+          onCommit={(v) => update({ aporte: v })}
+          placeholder="Ex.: 2.000"
+          hint="Com total + aporte, cada ativo mostra como ficaria (sem vendas)."
+        />
+        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400 sm:col-span-2">
+          {base.total != null
+            ? `Valor estimado de cada ativo = ${fmtBRL(base.total)} × % atual, recalculado na hora ao editar o % ou o total.${aporte > 0 ? ` "Após aporte" soma a compra sem vendas de cada um sobre ${fmtBRL(base.total + aporte)}.` : ''}`
+            : 'Você edita o % atual e a meta de cada ativo — é isso que fica salvo. O total é opcional, só para ver o valor estimado de cada ativo em dinheiro.'}
+        </p>
+      </div>
+
       {/* Busca e filtros */}
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <label className="relative block lg:col-span-2">
@@ -141,16 +162,17 @@ export function Assets(props: SectionProps) {
         <EmptyState>Nenhum ativo passa nos filtros atuais.</EmptyState>
       ) : (
         <div className="overflow-x-auto">
-          <table className="tnum w-full min-w-[760px] text-sm">
+          <table className="tnum w-full text-[13px] sm:text-sm md:min-w-[900px]">
             <thead>
               <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <SortHeader label="Ativo" sort="name" />
-                <th className="py-2 pr-3 font-semibold">Grupo · Setor</th>
-                <th className="py-2 pr-3 font-semibold">Moeda</th>
-                <SortHeader label="Valor salvo / estimado" sort="value" className="text-right" />
+                <th className="hidden py-2 pr-3 font-semibold md:table-cell">Grupo · Setor</th>
+                <th className="hidden py-2 pr-3 font-semibold lg:table-cell">Moeda</th>
                 <SortHeader label="% atual" sort="currentPct" className="text-right" />
-                <SortHeader label="% ideal" sort="idealPct" className="text-right" />
-                <th className="py-2 pr-3 font-semibold">Situação</th>
+                <SortHeader label="% ideal" sort="idealPct" className="hidden text-right sm:table-cell" />
+                <SortHeader label="Valor estimado agora" sort="value" className="text-right" />
+                <th className="py-2 pr-3 text-right font-semibold">Após aporte (sem vendas)</th>
+                <th className="hidden py-2 pr-3 font-semibold md:table-cell">Situação</th>
                 <th className="py-2 text-right font-semibold">Ações</th>
               </tr>
             </thead>
@@ -161,28 +183,41 @@ export function Assets(props: SectionProps) {
                     <div className="font-medium">{r.asset.name}</div>
                     {r.asset.ticker && <div className="text-xs text-slate-400">{r.asset.ticker}</div>}
                   </td>
-                  <td className="py-2 pr-3">
+                  <td className="hidden py-2 pr-3 md:table-cell">
                     {r.asset.group}
                     <div className="text-xs text-slate-400">
                       {classificationOf(r.asset.group)} · {r.asset.sector}
                     </div>
                   </td>
-                  <td className="py-2 pr-3">{r.asset.currency}</td>
-                  <td className="py-2 pr-3 text-right">
-                    {r.asset.valueBRL != null
-                      ? fmtBRL(r.asset.valueBRL)
-                      : base.total != null
-                        ? fmtBRL(r.currentValue)
-                        : '—'}
-                    {r.asset.valueBRL == null && (
-                      <div className="text-xs text-slate-400">
-                        {base.total != null ? 'estimado pelo % sobre o total do momento' : 'sem valor salvo'}
+                  <td className="hidden py-2 pr-3 lg:table-cell">{r.asset.currency}</td>
+                  <td className="py-2 pr-3 text-right font-semibold">{fmtPct(r.currentPct)}</td>
+                  <td className="hidden py-2 pr-3 text-right sm:table-cell">{fmtPct(r.idealPct)}</td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-right font-semibold">
+                    {base.total != null ? fmtBRL(r.currentValue) : '—'}
+                    {base.total != null && (
+                      <div className="hidden text-xs font-normal text-slate-400 sm:block">
+                        {fmtBRL(base.total)} × {fmtPct(r.currentPct)}
                       </div>
                     )}
                   </td>
-                  <td className="py-2 pr-3 text-right font-semibold">{fmtPct(r.currentPct)}</td>
-                  <td className="py-2 pr-3 text-right">{fmtPct(r.idealPct)}</td>
-                  <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
+                  <td className="py-2 pr-3 text-right">
+                    {base.total != null && aporte > 0 ? (
+                      <>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                          {fmtBRL(r.afterNoSellValue)}
+                        </span>
+                        <div className="text-xs text-slate-400">
+                          {r.afterNoSellPct != null ? fmtPct(r.afterNoSellPct) : '—'}
+                          {r.buyNoSell > 0.005 ? ` · compra ${fmtBRL(r.buyNoSell)}` : ' · sem compra'}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">
+                        {base.total == null ? 'informe o total' : 'informe o aporte'}
+                      </span>
+                    )}
+                  </td>
+                  <td className="hidden py-2 pr-3 md:table-cell"><StatusBadge status={r.status} /></td>
                   <td className="py-2 text-right">
                     <button
                       type="button"
@@ -252,21 +287,18 @@ function AssetForm({
   const [sector, setSector] = useState(initial?.sector ?? '');
   const [newSector, setNewSector] = useState('');
   const [currency, setCurrency] = useState<Currency | ''>(initial?.currency ?? '');
-  const [value, setValue] = useState(inputValue(initial?.valueBRL));
   const [currentPct, setCurrentPct] = useState(inputValue(initial?.currentPct));
   const [idealPct, setIdealPct] = useState(initial ? inputValue(initial.idealPct) : '');
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
     const finalSector = sector === '__novo__' ? newSector.trim() : sector;
-    const valueN = parseNumberInput(value);
     const currentN = parseNumberInput(currentPct);
     const idealN = parseNumberInput(idealPct);
     if (!name.trim()) return setError('Informe o nome do ativo.');
     if (!group) return setError('Selecione o grupo.');
     if (!finalSector) return setError('Selecione ou crie o setor.');
     if (!currency) return setError('Selecione a moeda.');
-    if (valueN !== null && (Number.isNaN(valueN) || valueN < 0)) return setError('Valor em R$ inválido.');
     if (currentN !== null && (Number.isNaN(currentN) || currentN < 0 || currentN > 100))
       return setError('% atual deve ficar entre 0 e 100.');
     if (idealN === null || Number.isNaN(idealN) || idealN < 0 || idealN > 100)
@@ -279,7 +311,6 @@ function AssetForm({
         group,
         sector: finalSector,
         currency,
-        valueBRL: valueN,
         currentPct: currentN,
         idealPct: idealN,
       },
@@ -338,14 +369,12 @@ function AssetForm({
           </select>
         </label>
         <label className="block">
-          <span className={labelClasses}>Valor atual em R$ (opcional)</span>
-          <input className={inputClasses} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Ex.: 12.500,00" />
-          <span className="mt-1 block text-xs text-slate-500">Se informado, o % atual é calculado dele.</span>
-        </label>
-        <label className="block">
-          <span className={labelClasses}>% atual (opcional)</span>
-          <input className={inputClasses} inputMode="decimal" value={currentPct} onChange={(e) => setCurrentPct(e.target.value)} placeholder="Ex.: 7,5" />
-          <span className="mt-1 block text-xs text-slate-500">Use quando não souber o valor em R$.</span>
+          <span className={labelClasses}>% atual da carteira</span>
+          <input className={inputClasses} inputMode="decimal" value={currentPct} onChange={(e) => setCurrentPct(e.target.value)} placeholder="Ex.: 7,5" autoFocus={!initial} />
+          <span className="mt-1 block text-xs text-slate-500">
+            É a posição guardada do ativo. Com o valor total agora (opcional), o estimado em R$
+            sai dele na hora: total × % atual.
+          </span>
         </label>
         <label className="block">
           <span className={labelClasses}>% ideal *</span>

@@ -9,16 +9,14 @@ export interface SectionProps {
   update: (patch: Partial<AppState> | ((prev: AppState) => AppState)) => void;
   calc: PortfolioCalc;
   /**
-   * Base do momento (v2.3): total só para visualizar digitado nesta
-   * sessão ou soma salva conferida nesta sessão; null = desconhecida.
-   * Nunca é patrimônio oficial nem é salva (lib/moment.ts).
+   * Base do momento (v2.4): valor total agora opcional, digitado nesta
+   * sessão só para estimar em R$ (total × % atual); null = não
+   * informado. Nunca é guardado (lib/moment.ts).
    */
   base: MomentBase;
   /** Valor total agora, só para visualizar — memória da sessão, nunca salvo. */
   viewTotal: number | null;
   setViewTotal: (v: number | null) => void;
-  /** "Conferi a posição": usa a soma salva como base só nesta sessão. */
-  confirmSavedSum: () => void;
   /** Aviso de conferir a posição dispensado nesta sessão? */
   freshnessDismissed: boolean;
   dismissFreshness: () => void;
@@ -26,7 +24,7 @@ export interface SectionProps {
   notify: (message: string) => void;
   goTo: (tab: TabId) => void;
   /**
-   * Oferece DESFAZER para uma ação que mexeu nos valores (registrar
+   * Oferece DESFAZER para uma ação que mexeu nos % atuais (registrar
    * aporte, colar posição): guarda carteira+aporte de antes, em memória,
    * sem criar histórico/snapshot. O botão fica visível em qualquer tela
    * até ser usado ou dispensado.

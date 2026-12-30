@@ -14,9 +14,9 @@ export function AggregateTable({
   showTrades?: boolean;
   toleranceLabel?: string;
   /**
-   * Sem base do momento (total agora / soma conferida), a distribuição
-   * com vendas em R$ é desconhecida: a coluna mostra "—" em vez de um
-   * número calculado sobre total velho ou zero (v2.3).
+   * Sem o valor total agora (opcional), a distribuição com vendas em
+   * R$ é desconhecida: a coluna mostra "—" em vez de um número
+   * calculado sobre total velho ou zero.
    */
   withSellKnown?: boolean;
 }) {

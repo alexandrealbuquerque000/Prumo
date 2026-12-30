@@ -1,13 +1,10 @@
-// Aporte do momento (v2.3): % atuais × metas + aporte de agora →
-// distribuição sem vendas × com vendas, por ativo e agregada por grupo,
-// classificação, setor e moeda. O modo padrão é sem vendas — rebalancear
-// com dinheiro novo, sem vender à toa, e ele nem precisa do total. O
-// "valor total agora (só para visualizar)" é efêmero (sessão, nunca
-// salvo) e só serve para enxergar em R$ o que depende do total. Depois
-// de executar na corretora, "Registrar aporte feito" é um atalho para
-// aplicar a distribuição aos valores salvos de uma vez (prévia +
-// confirmação + desfazer, sem histórico e sem virar acompanhamento
-// patrimonial: no mês seguinte, confira a posição de novo).
+// Aporte do momento (v2.4): % atuais × metas + aporte de agora →
+// distribuição sem vendas × com vendas, por ativo e agregada. O valor
+// total agora é opcional e efêmero: com ele, cada ativo mostra na hora
+// o estimado (total × % atual) e como ficaria após o aporte. Depois de
+// executar na corretora, "Registrar aporte feito" atualiza os % atuais
+// para os % de "como ficaria" (prévia + confirmação + desfazer, sem
+// histórico e sem guardar dinheiro por ativo nem patrimônio).
 import { useMemo, useState } from 'react';
 import { CheckCheck, ClipboardCopy, Info } from 'lucide-react';
 import { SectionProps } from './props';
@@ -15,7 +12,7 @@ import { Card, EmptyState, Modal, NumberField, StatusBadge } from './ui';
 import { FreshnessNotice, ViewTotalField } from './ViewTotal';
 import { AggregateTable } from './AggregateTable';
 import { CurrentVsIdealBars, Donut } from './charts';
-import { aporteToAlignNoSell, byClassification, byCurrency, byGroup, bySector, postAportePct } from '../lib/domain';
+import { aporteToAlignNoSell, byClassification, byCurrency, byGroup, bySector } from '../lib/domain';
 import { fmtBRL, fmtBRLSigned, fmtCheck, fmtPct, fmtPp } from '../lib/format';
 import { applyDistribution, checkRegister } from '../lib/operations';
 
@@ -26,28 +23,25 @@ export function Rebalance(props: SectionProps) {
   const { state, update, calc, base, aporte, notify, offerUndo } = props;
   const [mode, setMode] = useState<Mode>('sem-vendas');
   const [view, setView] = useState<View>('grupo');
-  const [onlyTrades, setOnlyTrades] = useState(true);
+  const [onlyTrades, setOnlyTrades] = useState(false);
   const [confirmRegister, setConfirmRegister] = useState(false);
 
-  // Registrar o que foi executado: prévia dos valores antes → depois.
-  const register = checkRegister(calc.rows, base.savedSum, aporte, mode, {
-    baseTotal: base.total,
-    viewTotal: base.viewTotal,
-  });
+  // Registrar o que foi executado: prévia dos % atuais antes → depois.
+  const register = checkRegister(calc.rows, aporte, mode, base.total);
   const registerLabel =
     mode === 'sem-vendas' ? 'Registrar aporte feito' : 'Registrar rebalanceamento feito';
   const doRegister = () => {
     offerUndo(
       mode === 'sem-vendas'
-        ? `Aporte de ${fmtBRL(aporte)} registrado nos ativos.`
-        : 'Rebalanceamento registrado nos ativos.',
+        ? `Aporte de ${fmtBRL(aporte)} registrado — % atuais atualizados.`
+        : 'Rebalanceamento registrado — % atuais atualizados.',
       { assets: state.assets, aporte: state.aporte },
     );
-    // Aplica os valores e zera o aporte (já foi executado — evita registrar
-    // o mesmo aporte duas vezes). Desfazer restaura os dois.
+    // % atuais viram os de "como ficaria" e o aporte zera (já executado
+    // — evita registrar duas vezes). Desfazer restaura os dois.
     update({ assets: applyDistribution(state.assets, register.entries), aporte: null });
     setConfirmRegister(false);
-    notify('Distribuição aplicada aos valores salvos. Se foi engano, use Desfazer.');
+    notify('% atuais atualizados para depois da distribuição. Se foi engano, use Desfazer.');
   };
 
   const aggregates = useMemo(() => {
@@ -83,14 +77,16 @@ export function Rebalance(props: SectionProps) {
     const lines = tradeRows.map((r) => {
       const v = mode === 'sem-vendas' ? r.buyNoSell : r.tradeWithSell;
       const verb = v >= 0 ? 'Comprar' : 'Vender';
-      return `${verb} ${fmtBRL(Math.abs(v))} — ${r.asset.name}${r.asset.ticker ? ` (${r.asset.ticker})` : ''}`;
+      const estimado =
+        base.total != null
+          ? ` · estimado ${fmtBRL(r.currentValue)} → ${fmtBRL(mode === 'sem-vendas' ? r.afterNoSellValue : r.afterWithSellValue)}`
+          : '';
+      return `${verb} ${fmtBRL(Math.abs(v))} — ${r.asset.name}${r.asset.ticker ? ` (${r.asset.ticker})` : ''}${estimado}`;
     });
     const baseLine =
-      base.source === 'visualizacao'
-        ? `Total agora (só para visualizar): ${fmtBRL(base.total ?? 0)} · aporte ${fmtBRL(aporte)}`
-        : base.source === 'soma-conferida'
-          ? `Soma conferida nesta sessão: ${fmtBRL(base.savedSum)} · aporte ${fmtBRL(aporte)}`
-          : `Aporte ${fmtBRL(aporte)} (sem total informado)`;
+      base.total != null
+        ? `Total agora (só para visualizar): ${fmtBRL(base.total)} · aporte ${fmtBRL(aporte)}`
+        : `Aporte ${fmtBRL(aporte)} (sem total informado)`;
     const text = [
       `Prumo — ${mode === 'sem-vendas' ? 'aporte sem vendas' : 'rebalanceamento com vendas'}`,
       baseLine,
@@ -118,11 +114,9 @@ export function Rebalance(props: SectionProps) {
       <Card
         title="Como distribuir o aporte de agora"
         subtitle={
-          base.source === 'visualizacao'
-            ? `Aporte ${fmtBRL(aporte)} · total agora só para visualizar: ${fmtBRL(base.total ?? 0)} (não é salvo)`
-            : base.source === 'soma-conferida'
-              ? `Aporte ${fmtBRL(aporte)} · soma conferida nesta sessão: ${fmtBRL(base.savedSum)}`
-              : `Aporte ${fmtBRL(aporte)} · sem total informado: sem vendas já distribui; com vendas pede o total agora`
+          base.total != null
+            ? `Aporte ${fmtBRL(aporte)} · total agora só para visualizar: ${fmtBRL(base.total)} (não é salvo) · estimado de cada ativo = total × % atual`
+            : `Aporte ${fmtBRL(aporte)} · sem total informado: sem vendas já distribui; o total opcional mostra o estimado de cada ativo`
         }
         action={
           <button
@@ -177,7 +171,7 @@ export function Rebalance(props: SectionProps) {
             <span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">
               Leva cada ativo ao % ideal nesta conta do momento:
               (total+A)·ideal − total·atual (fórmula K). Negativo = vender.
-              Precisa do total agora ou da soma conferida.
+              Precisa do valor total agora (opcional).
             </span>
             <span className="tnum mt-2 block text-sm font-semibold text-emerald-700 dark:text-emerald-300">
               {withSellKnown ? (
@@ -214,10 +208,10 @@ export function Rebalance(props: SectionProps) {
               {impossivel
                 ? 'Alinhar 100% sem vender é impossível enquanto houver ativo fora do plano (meta 0) com posição — ele só sai vendendo.'
                 : needed == null
-                  ? 'Quanto aporte alinharia sem vender depende do total: informe o valor total agora (só para visualizar) ou confira a posição salva. A distribuição sem vendas acima não precisa dele.'
+                  ? 'Quanto aporte alinharia sem vender depende do total: informe o valor total agora (opcional). A distribuição sem vendas acima não precisa dele.'
                   : needed <= 0.005
                     ? 'A carteira já está nas metas: nenhum aporte é necessário para alinhar.'
-                    : `Para alinhar sem vender nada seriam ≈ ${fmtBRL(needed)} de aporte sobre a base do momento (diluindo quem passou da meta). Com menos, o rateio aproxima todo mundo proporcionalmente.`}
+                    : `Para alinhar sem vender nada seriam ≈ ${fmtBRL(needed)} de aporte sobre o total informado (diluindo quem passou da meta). Com menos, o rateio aproxima todo mundo proporcionalmente.`}
             </p>
           );
         })()}
@@ -233,7 +227,7 @@ export function Rebalance(props: SectionProps) {
           </button>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {register.ok
-              ? 'Já executou na corretora? Atalho: aplica esta distribuição aos valores salvos de uma vez, com prévia e desfazer. Não vira acompanhamento patrimonial — no mês que vem, confira a posição de novo.'
+              ? 'Já executou na corretora? Atalho: os % atuais viram os % de "como ficaria", com prévia e desfazer. Nenhum dinheiro por ativo é guardado — no mês que vem, confira os % de novo.'
               : register.reason}
           </p>
         </div>
@@ -249,16 +243,17 @@ export function Rebalance(props: SectionProps) {
         </label>
 
         <div className="mt-3 overflow-x-auto">
-          <table className="tnum w-full min-w-[520px] text-sm md:min-w-[760px]">
+          <table className="tnum w-full min-w-[540px] text-[13px] sm:text-sm md:min-w-[980px]">
             <thead>
               <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <th className="py-2 pr-3 font-semibold">Ativo</th>
                 <th className="py-2 pr-3 text-right font-semibold">% atual</th>
-                <th className="py-2 pr-3 text-right font-semibold">% ideal</th>
-                <th className="py-2 pr-3 text-right font-semibold">Diferença</th>
-                <th className="py-2 pr-3 text-right font-semibold">Checagem</th>
-                <th className="py-2 pr-3 font-semibold">Situação</th>
-                <th className="py-2 pr-3 text-right font-semibold">% após aporte</th>
+                <th className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">% ideal</th>
+                <th className="hidden py-2 pr-3 text-right font-semibold md:table-cell">Diferença</th>
+                <th className="hidden py-2 pr-3 text-right font-semibold lg:table-cell">Checagem</th>
+                <th className="hidden py-2 pr-3 font-semibold md:table-cell">Situação</th>
+                <th className="py-2 pr-3 text-right font-semibold">Valor estimado agora</th>
+                <th className="py-2 pr-3 text-right font-semibold">Como ficaria</th>
                 <th className="py-2 text-right font-semibold">
                   {mode === 'sem-vendas' ? 'Comprar' : 'Comprar / vender'}
                 </th>
@@ -277,18 +272,38 @@ export function Rebalance(props: SectionProps) {
                       </div>
                     </td>
                     <td className="py-2 pr-3 text-right font-semibold">{fmtPct(r.currentPct)}</td>
-                    <td className="py-2 pr-3 text-right">{fmtPct(r.idealPct)}</td>
-                    <td className={`py-2 pr-3 text-right font-medium ${r.diffPp > 0.005 ? 'text-amber-600 dark:text-amber-400' : r.diffPp < -0.005 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                    <td className="hidden py-2 pr-3 text-right sm:table-cell">{fmtPct(r.idealPct)}</td>
+                    <td className={`hidden py-2 pr-3 text-right font-medium md:table-cell ${r.diffPp > 0.005 ? 'text-amber-600 dark:text-amber-400' : r.diffPp < -0.005 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
                       {fmtPp(r.diffPp)}
                     </td>
-                    <td className="py-2 pr-3 text-right">{fmtCheck(r.check)}</td>
-                    <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
-                    <td className="py-2 pr-3 text-right text-slate-500 dark:text-slate-400">
-                      {mode === 'com-vendas'
-                        ? fmtPct(r.idealPct)
-                        : base.total == null
-                          ? '—'
-                          : fmtPct(postAportePct(r, base.total, aporte))}
+                    <td className="hidden py-2 pr-3 text-right lg:table-cell">{fmtCheck(r.check)}</td>
+                    <td className="hidden py-2 pr-3 md:table-cell"><StatusBadge status={r.status} /></td>
+                    <td className="py-2 pr-3 text-right font-semibold">
+                      {base.total != null ? fmtBRL(r.currentValue) : '—'}
+                      {base.total != null && (
+                        <div className="hidden text-xs font-normal text-slate-400 sm:block">
+                          {fmtBRL(base.total)} × {fmtPct(r.currentPct)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-right">
+                      {base.total != null ? (
+                        <>
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            {fmtBRL(mode === 'sem-vendas' ? r.afterNoSellValue : r.afterWithSellValue)}
+                          </span>
+                          <div className="text-xs text-slate-400">
+                            {fmtPct(
+                              mode === 'sem-vendas'
+                                ? (r.afterNoSellPct ?? r.currentPct)
+                                : r.idealPct,
+                            )}{' '}
+                            após aporte
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-slate-400">informe o total</span>
+                      )}
                     </td>
                     <td className={`py-2 text-right font-bold ${v < -0.005 ? 'text-rose-600 dark:text-rose-400' : v > 0.005 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
                       {mode === 'com-vendas' && !withSellKnown
@@ -360,21 +375,22 @@ export function Rebalance(props: SectionProps) {
       {confirmRegister && (
         <Modal title={`${registerLabel}?`} onClose={() => setConfirmRegister(false)} wide>
           <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-            Atalho do momento: os valores salvos dos ativos abaixo serão atualizados de uma vez
+            Atalho do momento: os % atuais dos ativos abaixo viram os % de depois da distribuição
             {mode === 'sem-vendas'
               ? ` e o aporte de ${fmtBRL(aporte)} será zerado (já executado)`
               : ' e o aporte será zerado'}
-            . Dá para desfazer logo depois. Nenhum histórico é criado e a soma resultante não vira
-            patrimônio oficial — o mercado varia, então confira a posição antes do próximo aporte.
+            . Dá para desfazer logo depois. Nenhum histórico é criado e nenhum dinheiro por ativo
+            é guardado — o mercado varia, então confira os % antes do próximo aporte.
           </p>
           <div className="max-h-[50vh] overflow-y-auto">
             <table className="tnum w-full whitespace-nowrap text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   <th className="py-2 pr-3 font-semibold">Ativo</th>
-                  <th className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">Valor atual</th>
+                  <th className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">Estimado agora</th>
                   <th className="py-2 pr-3 text-right font-semibold">{mode === 'sem-vendas' ? 'Comprar' : 'Comprar / vender'}</th>
-                  <th className="py-2 text-right font-semibold">Novo valor</th>
+                  <th className="py-2 pr-3 text-right font-semibold">Estimado depois</th>
+                  <th className="py-2 text-right font-semibold">% atual → novo %</th>
                 </tr>
               </thead>
               <tbody>
@@ -384,19 +400,22 @@ export function Rebalance(props: SectionProps) {
                       {e.name}
                       {e.ticker && <span className="text-slate-400"> · {e.ticker}</span>}
                     </td>
-                    <td className="hidden py-2 pr-3 text-right text-slate-500 dark:text-slate-400 sm:table-cell">{fmtBRL(e.oldValue)}</td>
+                    <td className="hidden py-2 pr-3 text-right text-slate-500 dark:text-slate-400 sm:table-cell">{fmtBRL(e.estimatedOld)}</td>
                     <td className={`py-2 pr-3 text-right font-bold ${e.delta < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                      {fmtBRLSigned(e.delta)}
+                      {Math.abs(e.delta) > 0.005 ? fmtBRLSigned(e.delta) : '—'}
                     </td>
-                    <td className="py-2 text-right font-semibold">{fmtBRL(e.newValue)}</td>
+                    <td className="py-2 pr-3 text-right font-semibold">{fmtBRL(e.estimatedNew)}</td>
+                    <td className="py-2 text-right font-semibold">
+                      {fmtPct(e.oldPct)} → {fmtPct(e.newPct)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="tnum mt-3 text-sm font-semibold">
-            Soma dos valores salvos (referência): {fmtBRL(base.savedSum)} →{' '}
-            {fmtBRL(base.savedSum + register.entries.reduce((sum, e) => sum + e.delta, 0))}
+            Total estimado: {fmtBRL(base.total ?? 0)} → {fmtBRL((base.total ?? 0) + aporte)} (o
+            total continua só para visualizar — o que fica salvo são os % novos)
           </p>
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button

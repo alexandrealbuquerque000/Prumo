@@ -59,9 +59,12 @@ export interface Asset {
   group: Group;
   sector: string;
   currency: Currency;
-  /** Valor atual em R$ (opcional). Se informado, o % atual é derivado dele. */
-  valueBRL: number | null;
-  /** % atual digitado à mão (opcional, usado quando não há valor em R$). */
+  /**
+   * % atual do ativo — a FONTE ÚNICA da posição (v2.4). Não há campo de
+   * valor em moeda por ativo: dinheiro por ativo é só estimativa do
+   * momento (total opcional × % atual), calculada na hora e nunca
+   * guardada. null = ainda não informado (conta 0%).
+   */
   currentPct: number | null;
   /** % ideal (alvo) do ativo. */
   idealPct: number;
@@ -104,18 +107,18 @@ export interface Plan {
 export type Theme = 'claro' | 'escuro' | 'sistema';
 
 /**
- * Estado salvo (localStorage/export). Versão 4 = Prumo v2.2+: sem
- * patrimônio manual nem oficial guardado, sem metas independentes por
- * nível (só a meta de cada ativo existe; os demais níveis são
- * derivados) e sem histórico/snapshots (removidos na v2.2). A v2.3 NÃO
- * muda este formato: o "valor total agora (só para visualizar)" vive só
- * na memória da sessão (lib/moment.ts) e nunca entra aqui — carteira,
- * planos, tolerâncias e tema salvos seguem intactos, sem migração.
- * Estados v1–v3 são migrados na leitura descartando os campos antigos
- * sem tocar em carteira, planos, tolerâncias e tema (lib/validation.ts).
+ * Estado salvo (localStorage/export). Versão 5 = Prumo v2.4+: a posição
+ * de cada ativo é SÓ o % atual (sem valor em moeda por ativo guardado),
+ * sem patrimônio manual nem oficial, sem metas independentes por nível
+ * (só a meta de cada ativo existe; os demais níveis são derivados) e sem
+ * histórico/snapshots. O "valor total agora (opcional)" vive só na
+ * memória da sessão (lib/moment.ts) e nunca entra aqui. Estados v1–v4
+ * são migrados na leitura (lib/validation.ts): valores em R$ antigos
+ * por ativo viram % atual na mesma proporção que valiam, e carteira,
+ * planos, tolerâncias e tema seguem intactos.
  */
 export interface AppState {
-  version: 4;
+  version: 5;
   assets: Asset[];
   plans: Plan[];
   activePlanId: string | null;
