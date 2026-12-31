@@ -1,7 +1,7 @@
 {
   "name": "prumo",
   "private": true,
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "description": "Prumo — rebalanceamento do momento: % atuais × metas (a meta do ativo é a fonte única) + aporte; valor total agora opcional só para estimar em R$ (total × % atual). 100% local e privado, direto no navegador.",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx --test src/lib/domain.test.ts src/lib/goals.test.ts src/lib/validation.test.ts src/lib/operations.test.ts src/lib/moment.test.ts src/lib/format.test.ts src/lib/fluxo.test.ts",
+    "test": "tsx --test src/lib/domain.test.ts src/lib/goals.test.ts src/lib/validation.test.ts src/lib/operations.test.ts src/lib/moment.test.ts src/lib/format.test.ts src/lib/fluxo.test.ts src/lib/classification.test.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

@@ -4,6 +4,51 @@ Todas as mudanças relevantes do Prumo, no formato
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [2.5.0] — 2026-12-31
+
+Classificação inteligente por comportamento + painel interativo, sem
+mudar a lógica central (% atual e meta por ativo como fonte única,
+total opcional efêmero, sem histórico, sem cotação).
+
+### Adicionado
+
+- **Comportamento RF/RV por ativo**, independente do grupo: o SGOV
+  (ETF de Treasuries curtíssimos) agora conta como **Renda Fixa** na
+  divisão RF × RV mesmo no grupo ETFs. Sugestão automática por
+  grupo/setor/nome/ticker (ETF de tesouro/bonds → RF; ETF de
+  ações/multimercado → RV conforme o setor/nome; FII e cripto → RV;
+  CDB/Tesouro/pós/inflação/pré → RF; ações → RV), sempre editável no
+  cadastro/edição do ativo — a escolha salva prevalece e nunca é
+  sobrescrita pela sugestão. Selo RF/RV na lista de ativos (também no
+  celular) e filtro RF/RV. % atual, meta derivada e redistribuição ao
+  editar a meta do nível classificação passam a usar o comportamento
+  (editar RF redistribui entre os ativos RF, incluindo o SGOV).
+- **Carteira interativa no Painel**: rosquinha (donut) SVG própria,
+  sem biblioteca nova, com hover/toque/clique e teclado (Tab + Enter),
+  detalhe da fatia (nome, % atual, meta e desvio), legenda clicável
+  com todos os itens do recorte e alternância de recortes — grupo,
+  classificação RF × RV, setor, moeda/dolarização e ativos (todos
+  visíveis) — e de visão: carteira atual, carteira ideal (metas) ou
+  comparação lado a lado. Responsiva e nos temas claro/escuro.
+
+### Migração
+
+- Formato salvo v5 → **v6** (mesma chave de localStorage). O
+  comportamento de cada ativo é inferido pela sugestão inteligente a
+  partir de grupo/setor/nome/ticker (ex.: no exemplo, TLT e BNDW
+  passam a RF e a meta RF derivada vai de 70% para 77%); carteira,
+  planos, tolerâncias, tema e aporte intactos. Backups v1–v5 importam
+  e migram do mesmo jeito; comportamento salvo no v6 é respeitado
+  como está. Cache do service worker bumpado para `prumo-v2.5`.
+
+### Testes
+
+- 69 testes (7 novos em `classification.test.ts`): sugestão
+  SGOV/TLT/bonds → RF e VT/SCHD/IAU/FII/cripto → RV, SGOV-ETF como RF
+  no % atual e na meta derivada, redistribuição do nível
+  classificação pelo comportamento, migração v5 → v6 inferindo sem
+  quebrar o resto e escolha do usuário prevalecendo sobre a sugestão.
+
 ## [2.4.0] — 2026-12-29
 
 Correção do fluxo reportado: informar o valor total agora não

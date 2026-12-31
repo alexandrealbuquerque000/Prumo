@@ -6,9 +6,9 @@
 import { AlertTriangle, DollarSign, Eye, PiggyBank, Scale, Sparkles, Target } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, EmptyState, NumberField } from './ui';
-import { CurrentVsIdealBars, Donut } from './charts';
+import { PortfolioExplorer } from './PortfolioExplorer';
 import { AggregateTable } from './AggregateTable';
-import { alignmentScore, byClassification, byCurrency, byGroup } from '../lib/domain';
+import { alignmentScore, byClassification, byCurrency } from '../lib/domain';
 import { resolveAporteCard } from '../lib/operations';
 import { fmtBRL, fmtPct } from '../lib/format';
 import { exampleState, saveBackup } from '../lib/storage';
@@ -19,7 +19,6 @@ import { FreshnessNotice, ViewTotalField } from './ViewTotal';
 export function Dashboard(props: SectionProps) {
   const { state, update, calc, base, aporte, notify, goTo } = props;
   const [confirmExample, setConfirmExample] = useState(false);
-  const groups = byGroup(calc.rows, state.tolerances);
   const classes = byClassification(calc.rows, state.tolerances);
   const currencies = byCurrency(calc.rows, state.tolerances);
   const usd = currencies.find((c) => c.key === 'USD');
@@ -269,24 +268,16 @@ export function Dashboard(props: SectionProps) {
         </Card>
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Carteira atual por grupo" subtitle="% atual de cada grupo">
-              <Donut
-                slices={groups.map((g) => ({ label: g.key, value: g.currentPct }))}
-                centerLabel="% atual"
-                centerValue={fmtPct(calc.sumCurrentPct, 1)}
-              />
-            </Card>
-            <Card title="Atual × ideal por grupo" subtitle="Onde você está e onde o plano manda estar">
-              <CurrentVsIdealBars
-                rows={groups.map((g) => ({ label: g.key, current: g.currentPct, ideal: g.idealPct }))}
-              />
-            </Card>
-          </div>
+          <Card
+            title="Carteira interativa"
+            subtitle="Atual × ideal (metas) por grupo, classificação RF × RV, setor, moeda ou ativo — toque nas fatias"
+          >
+            <PortfolioExplorer calc={calc} tolerances={state.tolerances} />
+          </Card>
 
           <Card
             title="Classificação"
-            subtitle={`Tolerância ${state.tolerances.classification.toLocaleString('pt-BR')}× — alerta sobre e subalocação`}
+            subtitle={`Pelo comportamento de cada ativo (ex.: SGOV = Renda Fixa) · tolerância ${state.tolerances.classification.toLocaleString('pt-BR')}×`}
           >
             <AggregateTable rows={classes} withSellKnown={base.total != null} />
           </Card>

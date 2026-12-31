@@ -30,7 +30,7 @@ import {
   EPS,
   PortfolioCalc,
   checkRatio,
-  classificationOf,
+  classificationOfAsset,
   currentPctOf,
   statusOf,
 } from './domain';
@@ -67,7 +67,9 @@ export function bucketKeyOf(asset: Asset, level: GoalLevel): string {
     case 'grupo':
       return asset.group;
     case 'classificacao':
-      return classificationOf(asset.group);
+      // Comportamento do ativo (v2.5), não o padrão do grupo: SGOV no
+      // grupo ETFs com comportamento RF entra no recorte Renda Fixa.
+      return classificationOfAsset(asset);
     case 'setor':
       return asset.sector;
     case 'moeda':
@@ -89,7 +91,7 @@ export function deriveGoalsFromAssets(assets: Asset[]): DerivedGoals {
   };
   for (const a of assets) {
     goals.group[a.group] += a.idealPct;
-    goals.classification[classificationOf(a.group)] += a.idealPct;
+    goals.classification[classificationOfAsset(a)] += a.idealPct;
     goals.sector[a.sector] = (goals.sector[a.sector] ?? 0) + a.idealPct;
     goals.currency[a.currency] += a.idealPct;
   }
@@ -147,7 +149,7 @@ export function goalRows(
         level,
         key: r.asset.id,
         label: r.asset.name,
-        detail: [r.asset.ticker, r.asset.group, r.asset.sector, r.asset.currency]
+        detail: [r.asset.ticker, r.asset.group, r.asset.classification, r.asset.sector, r.asset.currency]
           .filter(Boolean)
           .join(' · '),
         count: 1,
@@ -182,8 +184,20 @@ export function goalRows(
       label: key,
       detail:
         level === 'grupo'
-          ? classificationOf(key as Group)
-          : level === 'moeda'
+          ? // Grupo pode misturar comportamentos (ETFs RF + RV): mostra a mistura.
+            [
+              members.filter((r) => r.asset.classification === 'Renda Fixa').length
+                ? `${members.filter((r) => r.asset.classification === 'Renda Fixa').length} RF`
+                : '',
+              members.filter((r) => r.asset.classification === 'Renda Variável').length
+                ? `${members.filter((r) => r.asset.classification === 'Renda Variável').length} RV`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : level === 'classificacao'
+            ? 'pelo comportamento de cada ativo'
+            : level === 'moeda'
             ? key === 'USD'
               ? 'Dolarização'
               : 'Em reais'

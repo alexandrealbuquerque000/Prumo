@@ -14,9 +14,13 @@ export type Group = (typeof GROUPS)[number];
 
 export type Classification = 'Renda Fixa' | 'Renda Variável';
 
-// Classificação derivada do grupo, como na planilha original:
-// Renda Variável = Ações + ETFs + FIIs + Criptomoedas;
-// Renda Fixa = Pré-fixada + Inflação + Pós-fixada.
+export const CLASSIFICATIONS: Classification[] = ['Renda Fixa', 'Renda Variável'];
+
+// Classificação PADRÃO de cada grupo (só ponto de partida da sugestão
+// automática — v2.5): o comportamento que vale é o campo
+// Asset.classification, editável por ativo. É isso que permite um ETF
+// de Treasuries curtíssimos (SGOV) contar como Renda Fixa mesmo no
+// grupo ETFs, sem mexer no grupo nem nas metas por grupo.
 export const GROUP_CLASSIFICATION: Record<Group, Classification> = {
   'Ações': 'Renda Variável',
   ETFs: 'Renda Variável',
@@ -57,6 +61,15 @@ export interface Asset {
   name: string;
   ticker: string;
   group: Group;
+  /**
+   * Comportamento RF/RV do ativo (v2.5), independente do grupo: é ele
+   * que manda na divisão Renda Fixa × Renda Variável (% atual, meta
+   * derivada e redistribuição do nível classificação). Nasce da
+   * sugestão inteligente (lib/domain.ts: suggestClassification) e o
+   * usuário pode trocar no cadastro/edição — a escolha dele prevalece
+   * e nunca é sobrescrita pela sugestão.
+   */
+  classification: Classification;
   sector: string;
   currency: Currency;
   /**
@@ -107,18 +120,22 @@ export interface Plan {
 export type Theme = 'claro' | 'escuro' | 'sistema';
 
 /**
- * Estado salvo (localStorage/export). Versão 5 = Prumo v2.4+: a posição
+ * Estado salvo (localStorage/export). Versão 6 = Prumo v2.5+: cada
+ * ativo guarda o comportamento RF/RV (Asset.classification). Versão 5
+ * = Prumo v2.4+: a posição
  * de cada ativo é SÓ o % atual (sem valor em moeda por ativo guardado),
  * sem patrimônio manual nem oficial, sem metas independentes por nível
  * (só a meta de cada ativo existe; os demais níveis são derivados) e sem
  * histórico/snapshots. O "valor total agora (opcional)" vive só na
- * memória da sessão (lib/moment.ts) e nunca entra aqui. Estados v1–v4
+ * memória da sessão (lib/moment.ts) e nunca entra aqui. Estados v1–v5
  * são migrados na leitura (lib/validation.ts): valores em R$ antigos
- * por ativo viram % atual na mesma proporção que valiam, e carteira,
- * planos, tolerâncias e tema seguem intactos.
+ * por ativo viram % atual na mesma proporção que valiam, o
+ * comportamento RF/RV é inferido por grupo/setor/nome/ticker (ex.:
+ * SGOV/ETF de Treasuries → Renda Fixa) e carteira, planos,
+ * tolerâncias e tema seguem intactos.
  */
 export interface AppState {
-  version: 5;
+  version: 6;
   assets: Asset[];
   plans: Plan[];
   activePlanId: string | null;

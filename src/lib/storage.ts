@@ -2,15 +2,15 @@
 //
 // As chaves mantêm o nome antigo (rebalanceia.*) de propósito: renomear a
 // chave apagaria a carteira de quem já usava o app. O conteúdo migrou
-// até a v5 (Prumo v2.4+, posição só em %) dentro da mesma chave
+// até a v6 (Prumo v2.5+, comportamento RF/RV por ativo) na mesma chave
 // (validation.ts). O valor total agora (opcional) NÃO é gravado aqui:
 // ele vive só na memória da sessão (lib/moment.ts).
-//  - rebalanceia.state.v1   → estado atual (conteúdo v5; v1–v4 migram)
+//  - rebalanceia.state.v1   → estado atual (conteúdo v6; v1–v5 migram)
 //  - rebalanceia.backup.v1  → cópia automática antes de importação,
 //                             restauração de exemplo ou "apagar tudo"
 
 import { AppState, Asset, Group } from '../types';
-import { DEFAULT_PLAN } from './domain';
+import { DEFAULT_PLAN, suggestClassification } from './domain';
 import { validateState } from './validation';
 
 export { DEFAULT_PLAN };
@@ -27,7 +27,7 @@ export function uid(): string {
 
 export function emptyState(): AppState {
   return {
-    version: 5,
+    version: 6,
     assets: [],
     // Único plano embutido: o Padrão, como exemplo editável/duplicável.
     plans: [structuredClone(DEFAULT_PLAN)],
@@ -88,6 +88,8 @@ export function exampleState(): AppState {
     name,
     ticker,
     group,
+    // Exemplo já nasce com a sugestão: SGOV/TLT/bonds = RF, VT/IAU = RV.
+    classification: suggestClassification({ name, ticker, group, sector }),
     sector,
     currency,
     currentPct: ideal,

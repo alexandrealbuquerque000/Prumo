@@ -8,8 +8,17 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { SectionProps } from './props';
 import { Card, ConfirmModal, EmptyState, Modal, NumberField, StatusBadge, inputClasses, labelClasses } from './ui';
 import { ViewTotalField } from './ViewTotal';
-import { Asset, CURRENCIES, Currency, DEFAULT_SECTORS, GROUPS, Group } from '../types';
-import { classificationOf } from '../lib/domain';
+import {
+  Asset,
+  CLASSIFICATIONS,
+  Classification,
+  CURRENCIES,
+  Currency,
+  DEFAULT_SECTORS,
+  GROUPS,
+  Group,
+} from '../types';
+import { suggestClassification } from '../lib/domain';
 import { fmtBRL, fmtPct, inputValue, parseNumberInput } from '../lib/format';
 import { uid } from '../lib/storage';
 import { PastePositionButton } from './PastePosition';
@@ -21,6 +30,7 @@ export function Assets(props: SectionProps) {
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('todos');
   const [currencyFilter, setCurrencyFilter] = useState<string>('todas');
+  const [classFilter, setClassFilter] = useState<string>('todas');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
   const [sortKey, setSortKey] = useState<SortKey>('currentPct');
   const [sortAsc, setSortAsc] = useState(false);
@@ -38,6 +48,7 @@ export function Assets(props: SectionProps) {
       if (q && !`${r.asset.name} ${r.asset.ticker} ${r.asset.sector}`.toLowerCase().includes(q)) return false;
       if (groupFilter !== 'todos' && r.asset.group !== groupFilter) return false;
       if (currencyFilter !== 'todas' && r.asset.currency !== currencyFilter) return false;
+      if (classFilter !== 'todas' && r.asset.classification !== classFilter) return false;
       if (statusFilter !== 'todos' && r.status !== statusFilter) return false;
       return true;
     });
@@ -53,7 +64,7 @@ export function Assets(props: SectionProps) {
       const cmp = typeof va === 'string' ? va.localeCompare(vb as string, 'pt-BR') : (va as number) - (vb as number);
       return sortAsc ? cmp : -cmp;
     });
-  }, [calc.rows, search, groupFilter, currencyFilter, statusFilter, sortKey, sortAsc]);
+  }, [calc.rows, search, groupFilter, currencyFilter, classFilter, statusFilter, sortKey, sortAsc]);
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) setSortAsc(!sortAsc);
@@ -122,7 +133,7 @@ export function Assets(props: SectionProps) {
       </div>
 
       {/* Busca e filtros */}
-      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
         <label className="relative block lg:col-span-2">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
           <input
@@ -143,6 +154,12 @@ export function Assets(props: SectionProps) {
           <option value="todas">Todas as moedas</option>
           {CURRENCIES.map((c) => (
             <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select className={inputClasses} value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Filtrar por comportamento RF/RV">
+          <option value="todas">RF e RV</option>
+          {CLASSIFICATIONS.map((c) => (
+            <option key={c} value={c}>{c === 'Renda Fixa' ? 'Renda Fixa (RF)' : 'Renda Variável (RV)'}</option>
           ))}
         </select>
         <select className={inputClasses} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtrar por situação">
@@ -181,12 +198,15 @@ export function Assets(props: SectionProps) {
                 <tr key={r.asset.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 dark:border-slate-800/60 dark:hover:bg-slate-800/40">
                   <td className="py-2 pr-3">
                     <div className="font-medium">{r.asset.name}</div>
-                    {r.asset.ticker && <div className="text-xs text-slate-400">{r.asset.ticker}</div>}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                      {r.asset.ticker && <span>{r.asset.ticker}</span>}
+                      <ClassificationBadge classification={r.asset.classification} />
+                    </div>
                   </td>
                   <td className="hidden py-2 pr-3 md:table-cell">
                     {r.asset.group}
                     <div className="text-xs text-slate-400">
-                      {classificationOf(r.asset.group)} · {r.asset.sector}
+                      {r.asset.classification} · {r.asset.sector}
                     </div>
                   </td>
                   <td className="hidden py-2 pr-3 lg:table-cell">{r.asset.currency}</td>
@@ -287,9 +307,24 @@ function AssetForm({
   const [sector, setSector] = useState(initial?.sector ?? '');
   const [newSector, setNewSector] = useState('');
   const [currency, setCurrency] = useState<Currency | ''>(initial?.currency ?? '');
+  // Comportamento RF/RV: vazio = seguir a sugestão automática (ativo
+  // novo acompanha grupo/setor/nome enquanto o usuário não escolhe).
+  const [classification, setClassification] = useState<Classification | ''>(
+    initial?.classification ?? '',
+  );
   const [currentPct, setCurrentPct] = useState(inputValue(initial?.currentPct));
   const [idealPct, setIdealPct] = useState(initial ? inputValue(initial.idealPct) : '');
   const [error, setError] = useState<string | null>(null);
+
+  const suggested: Classification | null = group
+    ? suggestClassification({
+        name,
+        ticker,
+        group,
+        sector: sector === '__novo__' ? newSector : sector,
+      })
+    : null;
+  const effectiveClassification: Classification | '' = classification || suggested || '';
 
   const submit = () => {
     const finalSector = sector === '__novo__' ? newSector.trim() : sector;
@@ -299,6 +334,7 @@ function AssetForm({
     if (!group) return setError('Selecione o grupo.');
     if (!finalSector) return setError('Selecione ou crie o setor.');
     if (!currency) return setError('Selecione a moeda.');
+    if (!effectiveClassification) return setError('Selecione o grupo para definir o comportamento RF/RV.');
     if (currentN !== null && (Number.isNaN(currentN) || currentN < 0 || currentN > 100))
       return setError('% atual deve ficar entre 0 e 100.');
     if (idealN === null || Number.isNaN(idealN) || idealN < 0 || idealN > 100)
@@ -309,6 +345,7 @@ function AssetForm({
         name: name.trim(),
         ticker: ticker.trim(),
         group,
+        classification: effectiveClassification,
         sector: finalSector,
         currency,
         currentPct: currentN,
@@ -337,11 +374,29 @@ function AssetForm({
               <option key={g} value={g}>{g}</option>
             ))}
           </select>
-          {group && (
-            <span className="mt-1 block text-xs text-slate-500">
-              Classificação derivada: {classificationOf(group)}
-            </span>
-          )}
+        </label>
+        <label className="block">
+          <span className={labelClasses}>Comportamento (RF × RV) *</span>
+          <select
+            className={inputClasses}
+            value={effectiveClassification}
+            onChange={(e) => setClassification(e.target.value as Classification)}
+            aria-label="Comportamento: Renda Fixa ou Renda Variável"
+          >
+            <option value="">Selecione o grupo primeiro…</option>
+            {CLASSIFICATIONS.map((c) => (
+              <option key={c} value={c}>
+                {c === 'Renda Fixa' ? 'Renda Fixa (RF)' : 'Renda Variável (RV)'}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs text-slate-500">
+            {suggested
+              ? classification && classification !== suggested
+                ? `Sua escolha prevalece. Sugestão automática: ${suggested}.`
+                : `Sugestão automática pelo grupo/setor/nome: ${suggested} — pode trocar (ex.: ETF de Treasuries como SGOV conta como Renda Fixa).`
+              : 'É o comportamento que manda na divisão RF × RV, independente do grupo.'}
+          </span>
         </label>
         <label className="block">
           <span className={labelClasses}>Setor *</span>
@@ -392,5 +447,22 @@ function AssetForm({
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Selo RF/RV do comportamento do ativo (visível também no celular). */
+export function ClassificationBadge({ classification }: { classification: Classification }) {
+  const rf = classification === 'Renda Fixa';
+  return (
+    <span
+      title={classification}
+      className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-px text-[10px] font-bold tracking-wide ${
+        rf
+          ? 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'
+          : 'bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300'
+      }`}
+    >
+      {rf ? 'RF' : 'RV'}
+    </span>
   );
 }

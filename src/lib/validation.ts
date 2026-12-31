@@ -8,6 +8,8 @@
 import {
   AppState,
   Asset,
+  CLASSIFICATIONS,
+  Classification,
   CURRENCIES,
   Currency,
   GROUPS,
@@ -15,7 +17,7 @@ import {
   Plan,
   Tolerances,
 } from '../types';
-import { DEFAULT_PLAN } from './domain';
+import { DEFAULT_PLAN, suggestClassification } from './domain';
 
 const MAX_ASSETS = 2000;
 const MAX_PLANS = 100;
@@ -83,6 +85,16 @@ function validateAsset(raw: unknown, i: number, errors: string[]): ValidatedAsse
   }
   const idealPct = pct(raw.idealPct);
   if (idealPct === null) errors.push(`${where}: % ideal fora do intervalo 0–100.`);
+  // Comportamento RF/RV (v6): presente precisa ser válido; ausente
+  // (dados v1–v5) é inferido pela sugestão inteligente logo abaixo.
+  let classification: Classification | null = null;
+  if (raw.classification !== undefined && raw.classification !== null) {
+    if (CLASSIFICATIONS.includes(raw.classification as Classification)) {
+      classification = raw.classification as Classification;
+    } else {
+      errors.push(`${where}: classificação "${String(raw.classification)}" inválida (use Renda Fixa ou Renda Variável).`);
+    }
+  }
   if (errors.length > 0) return null;
   return {
     asset: {
@@ -90,6 +102,14 @@ function validateAsset(raw: unknown, i: number, errors: string[]): ValidatedAsse
       name: name!.trim(),
       ticker: (ticker ?? '').trim(),
       group: raw.group as Group,
+      classification:
+        classification ??
+        suggestClassification({
+          name: name!.trim(),
+          ticker: (ticker ?? '').trim(),
+          group: raw.group as Group,
+          sector: sector!.trim(),
+        }),
       sector: sector!.trim(),
       currency: raw.currency as Currency,
       currentPct,
@@ -100,7 +120,7 @@ function validateAsset(raw: unknown, i: number, errors: string[]): ValidatedAsse
 }
 
 /**
- * Migração v1–v4 → v5 (v2.4): sai o valor em moeda por ativo; a posição
+ * Migração v1–v4 → v6: sai o valor em moeda por ativo; a posição
  * passa a ser só o % atual. Se havia valores antigos somando > 0, o
  * % atual de cada ativo vira exatamente a proporção que aquele valor
  * representava (valor ÷ soma) — a carteira efetiva não muda, só deixa
@@ -203,9 +223,13 @@ function migratePlans(plans: Plan[]): Plan[] {
 
 /**
  * Valida um objeto desconhecido como estado completo do Prumo.
- * Aceita v5 (atual, Prumo v2.4+: posição só em %), v4, v3, v2 (metas
+ * Aceita v6 (atual, Prumo v2.5+: comportamento RF/RV por ativo), v5
+ * (posição só em %), v4, v3, v2 (metas
  * independentes por nível e patrimônio manual) e v1 (nome antigo),
  * migrando as antigas:
+ *  - comportamento RF/RV ausente (v1–v5) é inferido por grupo/setor/
+ *    nome/ticker (SGOV/ETF de Treasuries → Renda Fixa); o salvo no v6
+ *    é respeitado como está;
  *  - valor em R$ por ativo (v1–v4) vira % atual na mesma proporção
  *    (migrateLegacyValues) e deixa de ser guardado;
  *  - patrimônio manual/modo, metas por nível e o histórico/snapshots
@@ -231,11 +255,12 @@ export function validateState(raw: unknown): ValidationResult {
     root.version === 2 ||
     root.version === 3 ||
     root.version === 4 ||
-    root.version === 5
+    root.version === 5 ||
+    root.version === 6
       ? root.version
       : 0;
   if (version === 0) {
-    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2, 3, 4 ou 5).`);
+    errors.push(`Versão de dados não suportada: ${String(root.version)} (esperado 1, 2, 3, 4, 5 ou 6).`);
   }
   if (!Array.isArray(root.assets) || root.assets.length > MAX_ASSETS) {
     errors.push('Lista de ativos ausente ou grande demais.');
@@ -337,7 +362,7 @@ export function validateState(raw: unknown): ValidationResult {
     ok: true,
     errors: [],
     state: {
-      version: 5,
+      version: 6,
       assets,
       plans: migratedPlans,
       activePlanId,

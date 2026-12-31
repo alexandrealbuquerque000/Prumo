@@ -44,6 +44,71 @@ export function classificationOf(group: Group): Classification {
   return GROUP_CLASSIFICATION[group];
 }
 
+/** Comportamento RF/RV que vale para o ativo (campo próprio, v2.5). */
+export function classificationOfAsset(asset: Asset): Classification {
+  return asset.classification;
+}
+
+const RF_TICKERS = new Set([
+  // Treasuries / bonds americanos e globais
+  'SGOV', 'TFLO', 'BIL', 'SHV', 'SHY', 'IEF', 'TLT', 'GOVT', 'VGSH', 'VGIT',
+  'VGLT', 'SCHO', 'SCHR', 'SCHZ', 'BND', 'BNDX', 'BNDW', 'AGG', 'LQD', 'HYG',
+  'JNK', 'TIP', 'VTIP', 'SCHP', 'MUB', 'EMB', 'FLOT', 'USFR', 'CLIP',
+  // ETFs de renda fixa brasileiros
+  'B5P211', 'IMAB11', 'IRFM11', 'LFTS11', 'FIXA11', 'DEBB11', 'IB5M11',
+  'NTNS11', 'LFTB11',
+]);
+const RV_TICKERS = new Set([
+  'VT', 'VTI', 'VOO', 'VXUS', 'SCHD', 'VNQ', 'IAU', 'GLD', 'SPY', 'QQQ',
+  'IVV', 'VEA', 'VWO', 'SCHF', 'SCHE', 'BOVA11', 'IVVB11', 'SMAL11', 'HASH11',
+]);
+
+function normalizeText(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/**
+ * Sugestão inteligente de comportamento RF/RV (v2.5) — só sugestão:
+ * quem decide é o usuário no cadastro/edição, e a escolha salva nunca
+ * é sobrescrita. Regras, nesta ordem:
+ *  - grupos Pré-fixada/Inflação/Pós-fixada → RF; Ações/FIIs/Cripto → RV;
+ *  - ETF: ticker conhecido de bond/Treasury (SGOV, TLT, BND…) → RF,
+ *    de ações/ouro (VT, VOO, IAU…) → RV; nome com treasury/bond/
+ *    tesouro/renda fixa → RF, com stock/equity/dividend/real estate/
+ *    gold → RV; setor Títulos públicos/CDB → RF; resto (incl.
+ *    Multimercado sem sinal de bond) → RV.
+ */
+export function suggestClassification(input: {
+  name: string;
+  ticker: string;
+  group: Group;
+  sector: string;
+}): Classification {
+  const { group } = input;
+  if (group === 'Pré-fixada' || group === 'Inflação' || group === 'Pós-fixada') {
+    return 'Renda Fixa';
+  }
+  if (group === 'Ações' || group === 'FIIs' || group === 'Criptomoedas') {
+    return 'Renda Variável';
+  }
+  // ETFs: o comportamento depende do que o fundo carrega.
+  const ticker = input.ticker.trim().toUpperCase().split(/[/\s]/)[0];
+  if (RF_TICKERS.has(ticker)) return 'Renda Fixa';
+  if (RV_TICKERS.has(ticker)) return 'Renda Variável';
+  const name = normalizeText(input.name);
+  const sector = normalizeText(input.sector);
+  if (
+    /treasur|\bbond|tesouro|renda fixa|fixed income|aggregate|t-bill|money market|floating rate|inflation.protected|\btips\b|debenture|\bcdb\b|\blci\b|\blca\b/.test(name)
+  ) {
+    return 'Renda Fixa';
+  }
+  if (/stock|equity|dividend|real estate|\bgold\b|ouro|s&p|nasdaq|small cap|acoes|ações/.test(name)) {
+    return 'Renda Variável';
+  }
+  if (sector === 'titulos publicos' || sector === 'cdb') return 'Renda Fixa';
+  return 'Renda Variável';
+}
+
 // Não existe patrimônio guardado nem valor em moeda por ativo (v2.4):
 // a posição é o % atual de cada ativo, fonte única. Dinheiro por ativo
 // é estimativa do momento: total opcional (lib/moment.ts) × % atual.
@@ -235,7 +300,7 @@ export function aggregateBy(
 export const byGroup = (rows: AssetCalc[], t: Tolerances) =>
   aggregateBy(rows, (r) => r.asset.group, t.group, [...GROUPS]);
 export const byClassification = (rows: AssetCalc[], t: Tolerances) =>
-  aggregateBy(rows, (r) => classificationOf(r.asset.group), t.classification, [
+  aggregateBy(rows, (r) => classificationOfAsset(r.asset), t.classification, [
     'Renda Fixa',
     'Renda Variável',
   ]);
@@ -289,7 +354,9 @@ export function postAportePct(row: AssetCalc, baseTotal: number, aporte: number)
   return ((row.currentValue + row.buyNoSell) / (baseTotal + aporte)) * 100;
 }
 
-/** Totais RF/RV de um plano (soma dos grupos de cada classificação). */
+/** Totais RF/RV de um plano: plano é % por GRUPO, então aqui vale o
+ * padrão de cada grupo (o comportamento por ativo só aparece depois
+ * de aplicar o plano, nas metas derivadas dos ativos). */
 export function planClassificationTotals(plan: Plan): Record<Classification, number> {
   const totals: Record<Classification, number> = { 'Renda Fixa': 0, 'Renda Variável': 0 };
   for (const g of GROUPS) totals[classificationOf(g)] += plan.groups[g] ?? 0;

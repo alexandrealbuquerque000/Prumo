@@ -1,5 +1,5 @@
 // Testes das metas coerentes entre níveis (v2.1) e das migrações
-// v1/v2 → v5 (node --test via tsx).
+// v1/v2 → v6 (node --test via tsx).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -17,6 +17,7 @@ import {
   aporteToAlignNoSell,
   calcPortfolio,
   postAportePct,
+  suggestClassification,
 } from './domain';
 import { validateState } from './validation';
 import { emptyState, exampleState } from './storage';
@@ -27,7 +28,7 @@ const TOL: Tolerances = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1
 let seq = 0;
 function asset(partial: Partial<Asset>): Asset {
   seq += 1;
-  return {
+  const merged: Omit<Asset, 'classification'> & Partial<Pick<Asset, 'classification'>> = {
     id: `g${seq}`,
     name: `Ativo ${seq}`,
     ticker: '',
@@ -37,6 +38,10 @@ function asset(partial: Partial<Asset>): Asset {
     currentPct: 0,
     idealPct: 0,
     ...partial,
+  };
+  return {
+    ...merged,
+    classification: partial.classification ?? suggestClassification(merged),
   };
 }
 const approx = (a: number, b: number, eps = 1e-6) =>
@@ -278,7 +283,7 @@ const PLANO_USMLE_FABRICA: Plan = {
 
 test('estado novo: só o plano Padrão embutido, sem USMLE', () => {
   const state = emptyState();
-  assert.equal(state.version, 5);
+  assert.equal(state.version, 6);
   assert.deepEqual(
     state.plans.map((p) => p.name),
     ['Padrão'],
@@ -286,7 +291,7 @@ test('estado novo: só o plano Padrão embutido, sem USMLE', () => {
   assert.equal(exampleState().plans.length, 1);
 });
 
-test('migração v2 → v5: descarta manual/metas independentes, ativos prevalecem', () => {
+test('migração v2 → v6: descarta manual/metas independentes, ativos prevalecem', () => {
   const v2 = JSON.parse(JSON.stringify(exampleState())) as Record<string, any>;
   v2.version = 2;
   v2.patrimonyMode = 'manual';
@@ -304,14 +309,15 @@ test('migração v2 → v5: descarta manual/metas independentes, ativos prevalec
   const result = validateState({ app: 'prumo', state: v2 });
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 5);
+  assert.equal(migrated.version, 6);
   assert.equal(migrated.assets.length, 36);
   assert.equal('manualPatrimony' in migrated, false);
   assert.equal('patrimonyMode' in migrated, false);
   assert.equal('goals' in migrated, false);
-  // Metas dos ativos intactas → níveis derivados coerentes (RF 70).
+  // Metas dos ativos intactas → níveis derivados coerentes. RF = 77
+  // (v2.5: TLT 4 + BNDW 3, ETFs de bonds, contam como Renda Fixa).
   const goals = deriveGoalsFromAssets(migrated.assets);
-  approx(goals.classification['Renda Fixa'], 70);
+  approx(goals.classification['Renda Fixa'], 77);
   approx(goals.currency.USD, 14);
   // USMLE de fábrica removido; ativo volta para o Padrão.
   assert.deepEqual(
@@ -356,7 +362,7 @@ test('migração: só o USMLE de fábrica no estado → entra o Padrão, sem que
   assert.equal(result.state!.activePlanId, 'plano-padrao');
 });
 
-test('migração v1 → v5: dados intactos, tolerância de moeda ganha padrão', () => {
+test('migração v1 → v6: dados intactos, tolerância de moeda ganha padrão', () => {
   const v1 = JSON.parse(JSON.stringify(exampleState())) as Record<string, any>;
   v1.version = 1;
   delete v1.tolerances.currency;
@@ -366,7 +372,7 @@ test('migração v1 → v5: dados intactos, tolerância de moeda ganha padrão',
   const result = validateState({ app: 'rebalanceia', exportedAt: 'x', state: v1 });
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 5);
+  assert.equal(migrated.version, 6);
   assert.equal(migrated.assets.length, 36);
   approx(migrated.tolerances.currency, 1.2);
   assert.deepEqual(

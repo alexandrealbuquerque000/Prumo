@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Asset } from '../types';
-import { calcPortfolio } from './domain';
+import { calcPortfolio, suggestClassification } from './domain';
 import { baseForCalc, momentBase } from './moment';
 import { applyDistribution, checkRegister } from './operations';
 import { emptyState, loadState, saveState, STATE_KEY } from './storage';
@@ -19,7 +19,7 @@ import { validateState } from './validation';
 const TOL = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 };
 
 function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
-  return {
+  const merged: Omit<Asset, 'classification'> & Partial<Pick<Asset, 'classification'>> = {
     ticker: '',
     group: 'Pós-fixada',
     sector: 'CDB',
@@ -27,6 +27,10 @@ function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
     currentPct: null,
     idealPct: 0,
     ...partial,
+  };
+  return {
+    ...merged,
+    classification: partial.classification ?? suggestClassification(merged),
   };
 }
 
@@ -108,7 +112,7 @@ test('compatibilidade: dados antigos com valor por ativo viram % na mesma propor
   const result = validateState(v4);
   assert.equal(result.ok, true, result.errors.join('; '));
   const migrated = result.state!;
-  assert.equal(migrated.version, 5);
+  assert.equal(migrated.version, 6);
   assert.deepEqual(migrated.assets.map((a) => a.currentPct), [60, 40]);
   assert.deepEqual(migrated.assets.map((a) => a.idealPct), [50, 50]);
   assert.equal('valueBRL' in migrated.assets[0], false);

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Asset } from '../types';
-import { calcPortfolio } from './domain';
+import { calcPortfolio, suggestClassification } from './domain';
 import {
   applyDistribution,
   checkRegister,
@@ -17,7 +17,7 @@ import { applyPastedPosition, parseMoneyToken, parsePastedPosition } from './pos
 const TOL = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1.5, currency: 1.2 };
 
 function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
-  return {
+  const merged: Omit<Asset, 'classification'> & Partial<Pick<Asset, 'classification'>> = {
     ticker: '',
     group: 'Pós-fixada',
     sector: 'CDB',
@@ -25,6 +25,10 @@ function asset(partial: Partial<Asset> & { id: string; name: string }): Asset {
     currentPct: null,
     idealPct: 0,
     ...partial,
+  };
+  return {
+    ...merged,
+    classification: partial.classification ?? suggestClassification(merged),
   };
 }
 

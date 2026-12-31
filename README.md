@@ -26,7 +26,12 @@ carteira.
   só para visualizar)** que redistribui na hora o **valor estimado de
   cada ativo** (total × % atual, e como ficaria após o aporte), **índice
   de alinhamento** 0–100, RF × RV, dolarização atual × meta, maior
-  posição e alertas de tolerância. Ao reabrir, um aviso leve pede
+  posição e alertas de tolerância. A **carteira interativa** mostra a
+  rosquinha (donut) com hover/toque/teclado e detalhe de cada fatia
+  (atual, meta e desvio), alternando os recortes **grupo, classificação
+  RF × RV, setor, moeda/dolarização e ativos** (todos visíveis) e a
+  visão **carteira atual × carteira ideal (metas)**, inclusive lado a
+  lado. Ao reabrir, um aviso leve pede
   conferir os % atuais antes de calcular — sem travar nada. Quando algo
   passa da tolerância, aparece o cartão **"aporte que resolve"**: quanto
   de aporte realinha sem vender (ou o pedido do total opcional), com
@@ -67,7 +72,17 @@ carteira.
 - **Checagem e tolerâncias** editáveis por nível (classificação 1,1 · grupo
   1,2 · setor 1,3 · ativo 1,5 · moeda 1,2), alertando **sobre e
   subalocação**; meta 0 com posição vira “fora do plano”, sem mascarar.
-- **Ativos** — nome/ticker, grupo, classificação derivada, setor (18 da
+- **Classificação inteligente por comportamento** — cada ativo tem o
+  próprio comportamento **Renda Fixa ou Renda Variável**, independente
+  do grupo: um ETF de Treasuries curtíssimos como o **SGOV conta como
+  Renda Fixa** na divisão RF × RV mesmo estando no grupo ETFs. A
+  sugestão é automática (grupo/setor/nome/ticker: ETF de tesouro/bonds
+  → RF, ETF de ações/multimercado → RV, FII e cripto → RV,
+  CDB/Tesouro/pós/inflação/pré → RF, ações → RV) e sempre editável no
+  cadastro/edição — a escolha salva prevalece e nunca é sobrescrita.
+  % atual, meta derivada e redistribuição do nível classificação usam
+  o comportamento; o selo RF/RV aparece na lista de ativos.
+- **Ativos** — nome/ticker, grupo, comportamento RF/RV, setor (18 da
   planilha + personalizados), moeda, **% atual** e % ideal (sem campo de
   valor em moeda por ativo). No topo, total opcional + aporte mostram o
   **estimado e o após aporte de cada ativo** recalculando na hora.
@@ -131,7 +146,8 @@ e `A` = aporte:
 - Os dados vivem em `localStorage` nas chaves `rebalanceia.state.v1` /
   `rebalanceia.backup.v1` — mantidas do nome antigo de propósito, para a
   troca de nome não apagar a carteira de quem já usava o app; o conteúdo
-  migrou automaticamente até o formato atual (v5, Prumo 2.4+),
+  migrou automaticamente até o formato atual (v6, Prumo 2.5+;
+  comportamento RF/RV inferido por grupo/setor/nome na migração),
   descartando patrimônio manual, metas independentes por nível e o
   histórico de snapshots (removido na v2.2) e convertendo valores em R$
   antigos por ativo em % atual na mesma proporção — sem tocar nos
@@ -151,7 +167,7 @@ src/
   lib/
     domain.ts           núcleo de cálculo + plano Padrão (puro e testado)
     goals.ts            metas derivadas, redistribuição e normalização
-    validation.ts       validação rigorosa + migração v1–v4 → v5
+    validation.ts       validação rigorosa + migração v1–v5 → v6
     moment.ts           valor total agora opcional (efêmero, nunca salvo)
     operations.ts       registrar aporte (atualiza % atuais) + cartão que resolve
     position.ts         posição colada → % atual (parser offline)

@@ -89,8 +89,8 @@ A meta de cada **ativo** (`% ideal`, que dirige a distribuição do
 aporte) é a **fonte única da verdade** — é a única meta guardada. As
 metas de grupo, classificação, setor e moeda são **derivadas**: a soma
 das metas dos ativos daquele recorte, calculada na hora. Por isso os
-níveis nunca se contradizem (classificação = soma dos grupos dela =
-soma dos ativos dela, sempre). Para cada item do nível:
+níveis nunca se contradizem (classificação = soma dos ativos daquele
+comportamento, sempre). Para cada item do nível:
 
 - **% atual** = soma dos % atuais dos ativos do recorte;
 - **meta** = soma dos % ideais dos ativos do recorte;
@@ -131,9 +131,26 @@ importado é ignorado).
 
 ## Agregados
 
-Grupo, classificação (Renda Fixa = Pré-fixada + Inflação + Pós-fixada;
-Renda Variável = Ações + ETFs + FIIs + Criptomoedas), setor e moeda somam
-% atual, % ideal e as duas distribuições dos ativos do recorte. (Na
+Grupo, classificação, setor e moeda somam % atual, % ideal e as duas
+distribuições dos ativos do recorte.
+
+## Classificação por comportamento (v2.5)
+
+Desde a v2.5, Renda Fixa × Renda Variável **não** deriva mais do grupo:
+cada ativo guarda o próprio comportamento (`classification`), editável
+no cadastro/edição. É isso que faz o SGOV (ETF de Treasuries de
+curtíssimo prazo, grupo ETFs) contar como **Renda Fixa**. A sugestão
+automática (`suggestClassification` em `lib/domain.ts`) usa
+grupo/setor/nome/ticker: Pré-fixada/Inflação/Pós-fixada → RF;
+Ações/FIIs/cripto → RV; ETF de tesouro/bonds (SGOV, TLT, BND…) → RF;
+ETF de ações/multimercado/ouro (VT, SCHD, IAU…) → RV. A escolha do
+usuário prevalece e nunca é sobrescrita. % atual do nível, meta
+derivada e redistribuição ao editar a meta RF/RV usam o
+comportamento; grupo, setor e moeda não mudam. Na migração v5 → v6 o
+comportamento é inferido pela mesma sugestão (backups antigos idem),
+sem tocar em carteira, planos, tolerâncias nem tema. O plano continua
+sendo % por grupo: o RF × RV exibido num plano é o padrão dos grupos
+dele; depois de aplicar, vale o comportamento dos ativos. (Na
 planilha, a distribuição sem vendas agregada não existia e a da aba Geral
 era a com vendas, apesar do nome genérico.)
 

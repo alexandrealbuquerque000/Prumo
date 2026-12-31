@@ -31,7 +31,7 @@ const LEVELS: { id: GoalLevel; hint: string }[] = [
   },
   {
     id: 'classificacao',
-    hint: 'Renda Fixa × Renda Variável: soma dos grupos de cada lado. Editar redistribui entre os ativos.',
+    hint: 'Renda Fixa × Renda Variável pelo comportamento de cada ativo (ex.: SGOV = RF). Editar redistribui entre os ativos daquele comportamento.',
   },
   { id: 'setor', hint: 'Concentração por setor: soma das metas dos ativos do setor.' },
   { id: 'moeda', hint: 'Dolarização: soma das metas dos ativos em USD (e o resto em BRL).' },

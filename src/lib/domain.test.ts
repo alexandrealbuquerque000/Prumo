@@ -10,6 +10,7 @@ import {
   currentPctOf,
   estimatedValue,
   simulate,
+  suggestClassification,
   statusOf,
 } from './domain';
 import { Asset, Plan, Tolerances } from '../types';
@@ -19,7 +20,7 @@ const TOL: Tolerances = { classification: 1.1, group: 1.2, sector: 1.3, asset: 1
 let seq = 0;
 function asset(partial: Partial<Asset>): Asset {
   seq += 1;
-  return {
+  const merged: Omit<Asset, 'classification'> & Partial<Pick<Asset, 'classification'>> = {
     id: `a${seq}`,
     name: `Ativo ${seq}`,
     ticker: '',
@@ -29,6 +30,10 @@ function asset(partial: Partial<Asset>): Asset {
     currentPct: 0,
     idealPct: 0,
     ...partial,
+  };
+  return {
+    ...merged,
+    classification: partial.classification ?? suggestClassification(merged),
   };
 }
 
